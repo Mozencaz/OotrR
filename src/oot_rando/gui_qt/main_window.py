@@ -275,6 +275,10 @@ class RandomizerWindow(QMainWindow):
 
         return None
 
+    def _maybe_auto_launch_overlay(self) -> None:
+        if bool(getattr(self.state, "hud_auto_launch_with_longshot", False)) and hasattr(self, "tracker_page"):
+            self.tracker_page.ensure_hud_enabled()
+
     def _launch_longshot(self) -> None:
         binary = self._resolve_longshot_binary()
         if binary is None or not binary.is_file():
@@ -293,6 +297,7 @@ class RandomizerWindow(QMainWindow):
         launch_cwd = binary.parent.parent if binary.parent.name.lower() == "bin" else binary.parent
         try:
             subprocess.Popen([str(binary)], cwd=str(launch_cwd), env=env, close_fds=True)
+            self._maybe_auto_launch_overlay()
         except OSError as exc:
             QMessageBox.critical(
                 self,
@@ -786,7 +791,7 @@ class RandomizerWindow(QMainWindow):
         self._midna_window = win
         self._midna_theme_id = str(getattr(cfg, "effective_ui_theme", "mozencaz") or "mozencaz").strip().lower()
         if self.state.artifact and hasattr(win, "select_seed_for_artifact"):
-            win.select_seed_for_artifact(str(self.state.artifact))
+            win.select_seed_for_artifact(str(self.state.artifact), respect_vanilla=True)
         self._midna_host_lay.addWidget(win)
         win.show()
 
@@ -987,6 +992,17 @@ class RandomizerWindow(QMainWindow):
             except Exception:
                 pass
 
+    def _clear_midna_vanilla_mode_if_unmounted(self) -> None:
+        if self._midna_window is not None:
+            return
+        try:
+            from oot_rando.midnas_devotion.core.config import AppConfig
+            cfg = AppConfig()
+            if cfg.saved_state.get("vanilla_playthrough"):
+                cfg.save_settings({"vanilla_playthrough": False})
+        except Exception:
+            pass
+
     def _on_seed_generated(self, installed_dir: str) -> None:
         prev_manifest = getattr(self, "_regen_prev_manifest", None)
         self._regen_prev_manifest = None
@@ -1010,9 +1026,11 @@ class RandomizerWindow(QMainWindow):
                 self._midna_window.cfg.sync_from_randomizer(self.state.mods, persist=True)
                 self._midna_window.refresh_all()
                 if self.state.artifact and hasattr(self._midna_window, "select_seed_for_artifact"):
-                    self._midna_window.select_seed_for_artifact(str(self.state.artifact))
+                    self._midna_window.select_seed_for_artifact(str(self.state.artifact), respect_vanilla=False)
             except Exception:
                 pass
+        else:
+            self._clear_midna_vanilla_mode_if_unmounted()
         self.show_page("home")
 
     def _on_party_generated(self, party: dict, seed_dir: str, note: str) -> None:
@@ -1077,7 +1095,7 @@ class RandomizerWindow(QMainWindow):
                 self._midna_window.cfg.sync_from_randomizer(self.state.mods, persist=True)
                 self._midna_window.refresh_all()
                 if self.state.artifact and hasattr(self._midna_window, "select_seed_for_artifact"):
-                    self._midna_window.select_seed_for_artifact(str(self.state.artifact))
+                    self._midna_window.select_seed_for_artifact(str(self.state.artifact), respect_vanilla=False)
                 if hasattr(self._midna_window, "set_party_banner"):
                     self._midna_window.set_party_banner(
                         note,
@@ -1087,6 +1105,8 @@ class RandomizerWindow(QMainWindow):
                     )
             except Exception:
                 pass
+        else:
+            self._clear_midna_vanilla_mode_if_unmounted()
 
     def _port_root_dir(self) -> Optional[Path]:
         if not self.state.mods:
@@ -1154,7 +1174,7 @@ class RandomizerWindow(QMainWindow):
                 if self._midna_window.cfg.sync_from_randomizer(new_mods, persist=True):
                     self._midna_window.refresh_all()
                 if self.state.artifact and hasattr(self._midna_window, "select_seed_for_artifact"):
-                    self._midna_window.select_seed_for_artifact(str(self.state.artifact))
+                    self._midna_window.select_seed_for_artifact(str(self.state.artifact), respect_vanilla=True)
             except Exception:
                 pass
 
@@ -1174,7 +1194,7 @@ class RandomizerWindow(QMainWindow):
                         self._midna_window.cfg.sync_from_randomizer(self.state.mods, persist=True)
                     self._midna_window.refresh_all()
                     if self.state.artifact and hasattr(self._midna_window, "select_seed_for_artifact"):
-                        self._midna_window.select_seed_for_artifact(str(self.state.artifact))
+                        self._midna_window.select_seed_for_artifact(str(self.state.artifact), respect_vanilla=True)
                 except Exception:
                     pass
             self._mode_stack.setCurrentWidget(self._midna_host)

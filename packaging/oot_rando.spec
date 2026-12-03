@@ -62,14 +62,14 @@ a = Analysis(
     [str(ROOT / 'packaging' / 'launcher.py')],
     pathex=[str(SRC)],
     datas=datas,
-    hiddenimports=hiddenimports + ['yaml', 'PIL.Image', 'PIL.ImageTk', 'texture2ddecoder'],
+    hiddenimports=hiddenimports + ['yaml', 'PIL.Image', 'PIL.ImageTk', 'texture2ddecoder', 'PySide6.QtDBus'],
     excludes=['pytest', 'numpy', 'matplotlib', 'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets', 'PySide6.QtWebEngineQuick', 'PySide6.QtPdf', 'PySide6.QtPdfWidgets', 'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.QtQuickWidgets', 'PySide6.Qt3DCore'],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
 if sys.platform.startswith('linux'):
-    _host_font_libs = ('libfontconfig.so', 'libfreetype.so', 'libharfbuzz.so', 'libexpat.so')
-    a.binaries = [b for b in a.binaries if not Path(b[0]).name.startswith(_host_font_libs)]
+    _host_sys_libs = ('libfontconfig.so', 'libfreetype.so', 'libharfbuzz.so', 'libexpat.so', 'libz.so', 'libz-')
+    a.binaries = [b for b in a.binaries if not Path(b[0]).name.startswith(_host_sys_libs)]
 
 _triforce_ico = PKG / 'gui_qt' / 'icons' / 'triforce.ico'
 _win_manifest = ROOT / 'packaging' / 'oot_rando.manifest'
