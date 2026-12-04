@@ -499,6 +499,13 @@ preserving the world's fingerprint. Missing stored values mean `song`, and that 
 is omitted from stored settings to preserve earlier seed identities. Behaviour in game
 still needs confirmation.
 
+### Medallion count for the Rainbow Bridge
+
+Select **Medallions** in **Rainbow Bridge**, then choose how many distinct medallions
+are needed (1–6, default 6). Light counts like the others. Other bridge modes ignore
+this number; the vanilla bridge scene and the need to complete Castle trials are
+otherwise unchanged. Non-default thresholds still require an in-game pilot.
+
 ### Adult start (`starting_age` = `adult`)
 
 A new game begins as adult Link at the Temple of Time pedestal. The engine still loads

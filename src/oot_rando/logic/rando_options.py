@@ -157,14 +157,17 @@ OPTIONS = [
     # ------------------------------------------------------------------- Goal
     Option('bridge', 'Goal', 'Rainbow Bridge',
            (('vanilla', 'Shadow and Spirit medallions (vanilla)', OK), ('open', 'Open', NO_ADAPTER),
-            ('stones', 'Stones', NO_ADAPTER), ('medallions', 'All medallions', OK),
+            ('stones', 'Stones', NO_ADAPTER), ('medallions', 'Medallions', OK),
             ('dungeons', 'All medallions and stones', OK), ('tokens', 'Skulltulas', NO_ADAPTER),
             ('hearts', 'Hearts', NO_ADAPTER)), 'vanilla',
            'What raises the bridge to Ganon\'s Castle. Vanilla: the Shadow and Spirit Medallions (Zelda\'s '
-           'revelation no longer needed). All medallions: the six medallions, Light included. All medallions '
+           'revelation no longer needed). Medallions: the selected number of unique medallions, Light included. All medallions '
            'and stones: the six medallions and the three Spiritual Stones; Zelda\'s revelation does not raise '
            'the bridge. The logic requires the same rewards. To be confirmed in game.',
            experimental=('medallions', 'dungeons')),
+    Option('bridge_medallions', 'Goal', 'Medallions required for the Rainbow Bridge', None, 6, kind='int',
+           minimum=1, maximum=6, supported_ints=tuple(range(1, 7)), experimental=tuple(range(1, 6)),
+           help='Used only with the Medallions bridge mode. Any medallions count, including Light.'),
     Option('ganon_trials', 'Goal', 'Ganon\'s Castle trials',
            (('set', 'Set number', OK), ('skip', 'Skip', OK), ('random', 'Random number', OK)), 'set',
            'Skip: every trial starts completed and the tower barrier is gone from the start. Set number: '
@@ -400,7 +403,7 @@ OUT_OF_SCOPE = ('Entrance shuffle, Master Quest, multiworld and gossip stone hin
 # without the option mean it, and seeds made before the option keep their identity.
 UNRECORDED = {'spiritual_stones': 'all', 'door_of_time_requirement': 'song', 'blue_fire_arrows': False,
               'fake_item_traps': 'none', 'big_poe_first_count': 5,
-              'ganon_trials': 'set', 'medallion_locked_trials': False}
+              'ganon_trials': 'set', 'medallion_locked_trials': False, 'bridge_medallions': 6}
 
 
 def recorded(values):
@@ -488,6 +491,8 @@ def validate(values, supported_only=False):
     if ('random' not in (result['big_poe_count'], result['big_poe_first_count'])
             and result['big_poe_count'] <= result['big_poe_first_count']):
         raise ValueError('Big Poes to bring back: the 2nd reward must ask for more Big Poes than the 1st.')
+    if result['bridge'] != 'medallions':
+        result['bridge_medallions'] = BY_NAME['bridge_medallions'].default
     if result['starting_age'] == 'adult':
         result['open_door_of_time'] = True   # the adult starts beyond the door: it stands open
     if supported_only:
@@ -610,6 +615,8 @@ def from_ap_yaml(text):
         values[key] = raw
         if not option.supported(raw):
             ignored.append(f'{key} = {raw!r}: {option.reason(raw)}')
+    if values['bridge'] != 'medallions':
+        values['bridge_medallions'] = BY_NAME['bridge_medallions'].default
     return values, ignored
 
 
@@ -692,6 +699,10 @@ def ap_settings(options, open_forest):
                                                'logic_no_night_tokens_without_suns_song',
                                                'skip_child_zelda')}
     values['open_forest'] = 'closed_deku' if open_forest else 'closed'
+    if options['bridge'] == 'medallions':
+        count = stored_value(options, 'bridge_medallions')
+        if count != BY_NAME['bridge_medallions'].default:
+            values['bridge_medallions'] = count
     if options.get('medallion_locked_trials'):
         values['medallion_locked_trials'] = True   # absent when off: the logic settings stay as before
     # Which trials remain is drawn from the seed key (full_randomizer.required_trials), not here.

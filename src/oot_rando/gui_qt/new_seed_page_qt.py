@@ -50,6 +50,8 @@ SETTING_GROUPS = (
     ("Open world", "Zones and quests open from the start.",
      ["game:open_forest", "starting_age", "open_kakariko", "open_door_of_time", "door_of_time_requirement",
       "spiritual_stones", "zora_fountain", "gerudo_fortress", "open_gerudo_valley_bridge", "skip_child_zelda"]),
+    ("Goal", "What opens the way to Ganon.",
+     ["bridge", "bridge_medallions", "ganon_trials", "trials", "medallion_locked_trials"]),
     ("Logic and accessibility", "",
      ["accessibility", "logic_no_night_tokens_without_suns_song", "game:skulltulas_always_present"]),
     ("Item pool", "What is shuffled and what you start with.",
@@ -999,6 +1001,8 @@ class NewSeedPageQt(QWidget):
         hits: Dict[str, int] = {}
         for name, rec in self._setting_rows.items():
             match = (not query) or (query in rec["search"])
+            if name == "bridge_medallions":
+                match = match and self._full_values.get("bridge") == "medallions"
             if match:
                 hits[rec["group"]] = hits.get(rec["group"], 0) + 1
             if name == "key_rings_list":

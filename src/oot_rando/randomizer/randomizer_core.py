@@ -76,7 +76,7 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.27'  # Merge of main 0.8.6 (trials, Big Poes, map tracker) into dev
+GENERATOR_VERSION = '0.12.41'  # Configurable Rainbow Bridge medallion count
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 # Increment when romfs/actor/item patches change within the same __version__.
 PATCH_REVISION = 1
@@ -755,7 +755,8 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
             # Scenes no longer required: the Water Temple gate (Serenade), the Door of Time
             # (Zelda's escape) and the rainbow bridge (Zelda's revelation).
             extra_raw[GAMEDATA], story['scene_conditions'] = story_fixes.scene_expressions(
-                extra_raw[GAMEDATA], rando_options.stored_value(settings.full, 'bridge'))
+                extra_raw[GAMEDATA], rando_options.stored_value(settings.full, 'bridge'),
+                rando_options.stored_value(settings.full, 'bridge_medallions'))
             extra_raw[GAMEDATA], story['gerudo_card_conditions'] = gerudo_fortress.membership_expressions(extra_raw[GAMEDATA])
             # The altar rejects the song before the opening flow can run unless
             # its native invalid-condition is updated too.
