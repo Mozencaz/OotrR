@@ -294,7 +294,13 @@ OPTIONS = [
            PILOT + ' Only grass with an explicit drop; regrowing variants excluded.', kind='bool',
            experimental=(True,)),
     Option('shuffle_rocks', 'Items', 'Rocks and stones (as checks)', ((False, OK), (True, OK)), False,
-           PILOT, kind='bool', experimental=(True,)),
+           PILOT + ' The scope below can limit which rocks become checks.', kind='bool', experimental=(True,)),
+    Option('rock_shuffle_scope', 'Items', 'Rock size', (
+           ('all', 'All supported rocks (original behavior)', OK),
+           ('small', 'Identified small rocks only', OK),
+           ('large', 'Identified big and Megaton rocks only', OK)), 'all',
+           'Only applies when Rocks and stones is enabled. Rocks without an unambiguous size label '
+           'are included only in All. No new checks are added.', experimental=('small', 'large')),
     Option('shuffle_trees', 'Items', 'Trees (as checks)', ((False, OK), (True, OK)), False,
            PILOT + ' About 50 trees without a drop of their own (Hyrule Field, Kokiri Forest, castle, Kakariko): '
            'the first reward falls when Link rolls into the tree.', kind='bool', experimental=(True,)),
@@ -400,7 +406,7 @@ OUT_OF_SCOPE = ('Entrance shuffle, Master Quest, multiworld and gossip stone hin
 # without the option mean it, and seeds made before the option keep their identity.
 UNRECORDED = {'spiritual_stones': 'all', 'door_of_time_requirement': 'song', 'blue_fire_arrows': False,
               'fake_item_traps': 'none', 'big_poe_first_count': 5,
-              'ganon_trials': 'set', 'medallion_locked_trials': False}
+              'ganon_trials': 'set', 'medallion_locked_trials': False, 'rock_shuffle_scope': 'all'}
 
 
 def recorded(values):

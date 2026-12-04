@@ -774,6 +774,21 @@ KNOWN_SOURCE_LOCATIONS = {
 }
 
 
+def rock_scope(entry):
+    """Classify an existing rock check by its curated labels; never guess unclassified rocks."""
+    from oot_rando.game.check_names import entry_label
+    sizes = set()
+    for variant in entry.get('variants', ()):
+        label = entry_label({'variants': (variant,)}) or ''
+        if 'Small Rock' in label:
+            sizes.add('small')
+        elif 'Big Rock' in label or 'Megaton Rock' in label:
+            sizes.add('large')
+        else:
+            return None
+    return next(iter(sizes)) if len(sizes) == 1 else None
+
+
 def apply_label_rules(entries, logic, used=(), unmatched=False):
     """Checks the whole-area rule leaves "logic unknown", by label (LABEL_LOCATIONS, LABEL_RULES):
     map-based sources here, chests too (full_randomizer.prepare). ``area`` entries change, and with

@@ -7,6 +7,12 @@ and logic are checked statically (`python -m oot_rando verify`); items marked
 
 ## Sources (Items tab)
 
+With **Rocks and stones** enabled, **Rock size** can limit the shuffle to identified
+small rocks or to identified big and Megaton rocks. **All** (default) retains the
+original rock pool, including entries without an unambiguous size label. The scoped
+modes use curated labels already present in the catalog and leave the other rocks
+vanilla. No additional drops or checks are registered.
+
 | Option | Source | Write into the game |
 |---|---|---|
 | **Chests** (`shuffle_chests`) | every chest, major items included, and the Market Treasure Chest Game first prize | `Dynamic.Drop__DropActor` of the chest |
