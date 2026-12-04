@@ -19,6 +19,7 @@ falling pickup instead (``Obj_RandoDrop_<canonical>``, see ``DROP_TEMPLATE``).
 Their behaviour is experimental until an in-game pilot confirms it.
 """
 import copy
+from hashlib import sha256
 from oot_rando.catalog.tokens import FAMILIES
 from oot_rando.catalog.tokens import token_family
 from oot_rando.catalog.traps import is_trap_actor
@@ -42,7 +43,8 @@ DROP_TEMPLATE = 'Obj_DekuNut'
 # Template components that only describe the deku nut itself (its UI icon capture).
 DROP_TEMPLATE_DROPPED = ('CaptureRef',)
 SHOP_TEMPLATE = 'Shop_ArrowBundle_01'
-SHOP_PRICE = 10  # affordable without any wallet upgrade: the logic ignores prices
+SHOP_PRICE = 10
+BASE_WALLET_MAX = 99
 RSDB_TABLES = ('ActorInfo', 'GameActorInfo', 'PouchActorInfo')
 MODEL_KEYS = ('FmdbName', 'ModelProjectName', 'ModelAabbMax', 'ModelAabbMin', 'ModelVariationFmabName',
               'AnimationResources', 'ASInfoAutoPlayMaterials', 'ELinkUserName')
@@ -417,8 +419,14 @@ def _merge_game_parameters(derived, source, source_components, files, components
     components['GameParameterTableRef'] = '?' + new_table
 
 
-def build_pack(derived, read_pack, codec):
-    """Return the SARC bytes of a derived actor and its template pack path."""
+def shop_price_for_shelf(seed_key, shelf_id):
+    """Repeatable draw for a logical shelf, independent of its reward and visit age."""
+    key = f'{seed_key}\0shopsanity-buy-price-v1\0{shelf_id}'.encode('utf-8')
+    return 1 + int.from_bytes(sha256(key).digest(), 'big') % BASE_WALLET_MAX
+
+
+def build_pack(derived, read_pack, codec, *, shop_price=SHOP_PRICE, price_actor=None):
+    """Return a derived actor pack and its template path; a priced alias owns its price refs."""
     canonical = canonical_of(derived)
     kind = 'world' if is_world_derived(derived) else 'shop'
     template_name = world_template(derived) if kind == 'world' else SHOP_TEMPLATE
@@ -500,16 +508,17 @@ def build_pack(derived, read_pack, codec):
         if not isinstance(setting, str) or 'NoRespawn' not in setting:
             raise ValueError('NoRespawn setting not found.')
         components['ActorGameDataSetting'] = setting
-        price_path = f'GameParameter/PriceParam/{derived}.game__pouchcontent__PriceParam.bgyml'
+        price_owner = derived if price_actor is None else price_actor
+        price_path = f'GameParameter/PriceParam/{price_owner}.game__pouchcontent__PriceParam.bgyml'
         files[price_path] = codec.dump({'endian': '<', 'version': 7,
-                                        'root': {'BuyingPrice': SHOP_PRICE, 'SellingPrice': 1}})
+                                        'root': {'BuyingPrice': shop_price, 'SellingPrice': 1}})
         table_ref = components.get('GameParameterTableRef')
         table_path = pack_path(table_ref) if isinstance(table_ref, str) else None
         if table_path not in files:
             raise ValueError('Shop parameter table not found.')
         table = codec.load(files[table_path])
         table['root'].setdefault('Components', {})['PriceParam'] = '?' + price_path
-        new_table = f'GameParameter/GameParameterTable/{derived}.engine__actor__GameParameterTable.bgyml'
+        new_table = f'GameParameter/GameParameterTable/{price_owner}.engine__actor__GameParameterTable.bgyml'
         files[new_table] = codec.dump(table)
         components['GameParameterTableRef'] = '?' + new_table
     files[f'Actor/{derived}.engine__actor__ActorParam.bgyml'] = codec.dump(document)

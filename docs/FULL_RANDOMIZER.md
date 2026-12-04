@@ -11,7 +11,7 @@ and logic are checked statically (`python -m oot_rando verify`); items marked
 |---|---|---|
 | **Chests** (`shuffle_chests`) | every chest, major items included, and the Market Treasure Chest Game first prize | `Dynamic.Drop__DropActor` of the chest |
 | **Gold Skulltulas** (`tokensanity`: dungeons / overworld / all) | 100 skulltulas = the 100 AP locations | `Drop__DropActor` added to the enemy (native instance parameter); every item but the token is dropped by a pickup built on the token (see below) |
-| **Shops** (`shopsanity`: 1 to 8 items per shop, random 1–4, or Whole shops) | 64 stalls across 8 shops, masks excluded | stall `Gyaml`; fixed price of 10 rupees; bought once |
+| **Shops** (`shopsanity`: 1 to 8 items per shop, random 1–4, or Whole shops) | 64 stalls across 8 shops, masks excluded | stall `Gyaml`; 10 rupees by default, optional random price from 1 to 99; bought once |
 | **Freestanding items** (`shuffle_freestanding_items`) | non-respawning heart pieces, rupees and hearts | item `Gyaml` |
 | **NPC gifts and minigames** (`shuffle_npc_gifts`) | 31 gifts, including King Zora and adult Darunia Jr. (`extra_sources.NPC_GIFTS`) | item parameter of the event (`ActorName`, `ReveiveItem`…) via `evfl` |
 | **Bosses and dungeon rewards** (`shuffle_boss_rewards`) | 3 stones, 6 medallions (Rauru's included), 8 boss heart containers | hand-over event (`GetPouchContentByActorName`); placed heart container `Gyaml` |
@@ -613,7 +613,12 @@ outside the maps are not covered (except chest events).
    drops it (and not a token too); after the pickup the skulltula stays dead after a
    reload and its check counts in the tracker.
 4. **Derived freestanding item** (`Obj_Rando_*`): visible model, pickup, name, no respawn.
-5. **Shop**: a `Shop_Rando_*` item shows (name, price 10), the purchase gives the item.
+5. **Shop**: each shuffled shelf shows its item's name and price; purchase charges that
+   price and gives the item once. With `random_shop_prices`, each logical shelf
+   (including all of its map variants) draws its own cost from 1 to 99 rupees.
+   The spoiler records the actual prices. Vanilla shelves and Business Scrubs
+   keep their existing prices. This also applies to an Archipelago player's
+   shuffled shelves, using the slot's seed key. Confirm in game before release.
 6. **NPC**: e.g. Dampé's digging or bowling gives the placed item and the NPC continues.
 7. **Dungeon reward**: after Gohma, the Deku Tree gives the placed item and the
    story (Mido, the Tree's death) continues.

@@ -227,11 +227,16 @@ OPTIONS = [
             ('7', '7 items', OK), ('8', '8 items', OK), ('all', 'Whole shops (refills too)', OK),
             ('random', '1 to 4 random items', OK)), 'off',
            PILOT + ' Counted per shop (the Market bazaar, potion shop and bombchu shop are three shops). '
-           'Fixed price of 10 rupees; a shuffled slot is sold once. From 1 to 8 items, one copy of each purchase '
+           'Shuffled slots are sold once for 10 rupees by default. From 1 to 8 items, one copy of each purchase '
            'the logic uses (shields, tunics, bottle refills, bombchus, nuts, sticks) stays on sale, so a shop may '
            'keep a few vanilla items. "Whole shops" shuffles every slot: the logic then counts on the world for '
            'refills (Blue Fire, bugs, fish, fairies, Deku Baba drops). Masks not included.',
            experimental=('1', '2', '3', '4', '5', '6', '7', '8', 'all', 'random')),
+    Option('random_shop_prices', 'Items', 'Random prices for shuffled shop shelves',
+           ((False, OK), (True, OK)), False,
+           'Each shuffled shelf draws its own cost between 1 and 99 rupees from the seed. No wallet '
+           'upgrade is needed. No effect with Shopsanity off; vanilla shelves and Business Scrubs are unchanged.',
+           kind='bool', experimental=(True,)),
     Option('tokensanity', 'Items', 'Gold Skulltulas',
            (('off', 'Vanilla', OK), ('dungeons', 'Dungeons', OK), ('overworld', 'Overworld', OK),
             ('all', 'All', OK)), 'off',
@@ -400,7 +405,7 @@ OUT_OF_SCOPE = ('Entrance shuffle, Master Quest, multiworld and gossip stone hin
 # without the option mean it, and seeds made before the option keep their identity.
 UNRECORDED = {'spiritual_stones': 'all', 'door_of_time_requirement': 'song', 'blue_fire_arrows': False,
               'fake_item_traps': 'none', 'big_poe_first_count': 5,
-              'ganon_trials': 'set', 'medallion_locked_trials': False}
+              'ganon_trials': 'set', 'medallion_locked_trials': False, 'random_shop_prices': False}
 
 
 def recorded(values):
