@@ -21,6 +21,11 @@ The invisible wall behind the king separately reads
 ``HavePlayedEvent.Dm_Zora_0010`` (the moving-aside scene), so that saved flag also
 starts true. Moving the quest alone leaves the wall in place.
 
+The separate ``adult`` setting has no world-opening patch. Both native adult
+maps already place King Zora at the side of the route, and neither has the
+child map's gate. Leave the letter scene, quest defaults and bottle reward
+alone; only the solver's adult route is relaxed.
+
 **Kakariko gate open** (``open_kakariko`` = ``open``). The guard
 (``Npc_Hylia_Soldier_003``) reads ``Npc_Hylia_Soldier_003_GateOpen``, set when the
 guard reads Zelda's Letter. Every seed patches the child gate to follow that flag

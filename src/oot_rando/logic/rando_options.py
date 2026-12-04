@@ -128,12 +128,15 @@ OPTIONS = [
            'Require all: the Kokiri Emerald, the Goron Ruby and the Zora Sapphire. Vanilla: the Goron Ruby '
            'and the Zora Sapphire only, as in the original game. Door of Time requirements are separate.'),
     Option('zora_fountain', 'World', 'King Zora',
-           (('closed', 'Ruto\'s Letter required', OK), ('adult', 'Moved for adult', NO_ADAPTER),
-            ('open', 'Always moved', OK)), 'closed',
-           'Always moved: King Zora starts aside, so Zora\'s Fountain needs no Ruto\'s Letter, and no '
-           'later scene moves him back. The letter can no longer be delivered, so it never turns into '
-           'a bottle. To be confirmed in game.',
-           experimental=('open',)),
+           # Keep the existing Archipelago choice indices for closed and open.
+           (('closed', 'Ruto\'s Letter required by logic', OK), ('open', 'Always moved', OK),
+            ('adult', 'Open for adult only', OK)), 'closed',
+           'Ruto\'s Letter required: use the original conservative route in the logic. '
+           'Open for adult only: use the native adult passage without delivering the letter; '
+           'child Link still has to deliver it and receives the bottle. '
+           'Always moved: no letter required for either age, so the letter cannot become a bottle. '
+           'To be confirmed in game.',
+           experimental=('open', 'adult')),
     Option('gerudo_fortress', 'World', 'Gerudo Fortress',
            (('normal', 'Four carpenters', OK), ('fast', 'One carpenter', OK),
             ('open', 'Open', 'The Gerudo Membership Card is handed over by the rescue of the last '
