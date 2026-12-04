@@ -7,6 +7,8 @@ with their reason, and the backend refuses them.
 """
 from dataclasses import dataclass
 
+from oot_rando.catalog.traps import CODE_TRAP
+
 OK = None  # marker: supported value
 
 
@@ -310,13 +312,18 @@ OPTIONS = [
            'replace rupees and other filler, removed copies become rupees.'),
     Option('fake_item_traps', 'Items', 'Fake item traps',
            (('none', 'None', OK), ('some', 'Some (one per major item)', OK),
-            ('plentiful', 'Plentiful (two per major item, plus dungeon rewards and songs)', OK)), 'none',
+            ('plentiful', 'Plentiful (two per major item, plus dungeon rewards and songs)', OK),
+            ('custom', 'Custom maximum', OK)), 'none',
            'Fake copies of items (hookshot, bow, boots…), in chests and on the ground (freestanding, '
            'skulltulas, pots, rocks…), never NPC gifts or shops. Some: one per major item of the pool. '
-           'Plentiful: two per major item, plus one per medallion, spiritual stone and song. A trap looks '
-           'like the real item, but its text says it is a trap and Link is frozen. Replaces filler. '
-           'Not available for Archipelago. To be confirmed in game.',
-           experimental=('some', 'plentiful')),
+           'Plentiful: two per major item, plus one per medallion, spiritual stone and song. Custom: set '
+           'an upper limit below. A trap looks like the real item, but its text says it is a trap and '
+           'Link is frozen. Replaces filler. Not available for Archipelago. To be confirmed in game.',
+           experimental=('some', 'plentiful', 'custom')),
+    Option('fake_item_trap_count', 'Items', 'Maximum fake item traps', None, 10,
+           'Used only with Custom maximum. The actual count may be lower if there are too few '
+           'compatible checks, filler items or trap disguises. The spoiler shows the actual traps.',
+           kind='int', minimum=1, maximum=len(CODE_TRAP), supported_ints=tuple(range(1, len(CODE_TRAP) + 1))),
     # --------------------------------------------------------------- Dungeons
     Option('shuffle_mapcompass', 'Dungeons', 'Maps and compasses',
            (('vanilla', 'Vanilla', OK), ('dungeon', 'In their dungeon', OK), ('remove', 'Removed', OK),
@@ -400,12 +407,15 @@ OUT_OF_SCOPE = ('Entrance shuffle, Master Quest, multiworld and gossip stone hin
 # without the option mean it, and seeds made before the option keep their identity.
 UNRECORDED = {'spiritual_stones': 'all', 'door_of_time_requirement': 'song', 'blue_fire_arrows': False,
               'fake_item_traps': 'none', 'big_poe_first_count': 5,
-              'ganon_trials': 'set', 'medallion_locked_trials': False}
+              'ganon_trials': 'set', 'medallion_locked_trials': False, 'fake_item_trap_count': 10}
 
 
 def recorded(values):
     """``values`` without the options at their unrecorded value: what a seed stores and hashes."""
-    return {name: value for name, value in values.items() if UNRECORDED.get(name) != value}
+    result = {name: value for name, value in values.items() if UNRECORDED.get(name) != value}
+    if values.get('fake_item_traps') != 'custom':
+        result.pop('fake_item_trap_count', None)
+    return result
 
 
 def stored_value(values, name):
