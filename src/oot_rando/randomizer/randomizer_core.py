@@ -76,7 +76,7 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.27'  # Merge of main 0.8.6 (trials, Big Poes, map tracker) into dev
+GENERATOR_VERSION = '0.12.34'  # Add configurable fixed prices for shuffled shops
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 # Increment when romfs/actor/item patches change within the same __version__.
 PATCH_REVISION = 1
@@ -1467,18 +1467,20 @@ def _build_full(nup, dictionaries_, members, settings, raw_maps, sources, read, 
                     packs[actor] = sarc(decompress(read(path), dictionaries_)) if path in members else None
             return packs[actor]
 
+        shop_price = plan['options']['shuffled_shop_price']
         for actor in derived:
-            new['Pack/Actor/' + actor + '.pack.zs'] = build_pack(actor, read_pack, byml_codec)
+            new['Pack/Actor/' + actor + '.pack.zs'] = build_pack(actor, read_pack, byml_codec, shop_price=shop_price)
         documents = {name: byml_codec.load(modified[path] if path in modified
                                            else decompress(read(path), dictionaries_))
                      for name, path in RSDB_FILES.items()}
-        add_rsdb_rows({name: document['root'] for name, document in documents.items()}, derived)
+        add_rsdb_rows({name: document['root'] for name, document in documents.items()}, derived, shop_price=shop_price)
         tables = {name: document['root'] for name, document in documents.items()}
 
         def repeat_read_raw(path):
             return modified[path] if path in modified else decompress(read(path), dictionaries_)
 
-        new.update(build_repeatable_packs(repeatables, read_pack, repeat_read_raw, tables, progress=report))
+        new.update(build_repeatable_packs(repeatables, read_pack, repeat_read_raw, tables,
+                                          progress=report, shop_price=shop_price))
         from oot_rando.patching.source_textures import build_files as build_source_texture_files
         report('Building unchecked source textures…')
         new.update(build_source_texture_files(repeatables, maps, raw_maps, read_pack, repeat_read_raw, tables))

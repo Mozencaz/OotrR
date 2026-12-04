@@ -74,7 +74,7 @@ OPTION_COPY = {
     'shuffle_remake_items': ('Include remake-only items', 'Adds the items specific to this version of the game to the shuffle, without making them required for progression.'),
     'progressive_order': ('Find upgrades in order', 'Always on: each upgrade found gives the next level (Hookshot, then Longshot), whatever the order. Kept for older settings.'),
     'progressive_strict': ('Require the previous level for each upgrade', 'Always on: an upgrade never skips a level. Kept for older settings.'),
-    'shopsanity': ('Items shuffled per shop', 'Shuffled items cost 10 rupees. One copy of the required purchases stays available; masks are kept.'),
+    'shopsanity': ('Items shuffled per shop', 'Shuffled items use the configured price. One copy of the required purchases stays available; masks are kept.'),
     'tokensanity': ('Gold Skulltulas', 'Skulltulas give a shuffled reward; their tokens can be elsewhere.'),
     'shuffle_freestanding_items': ('Freestanding items', 'Includes rupees, hearts and heart pieces lying in the world.'),
     'shuffle_npc_gifts': ('Character gifts and minigames', 'Shuffles the supported rewards of characters and minigames.'),
@@ -160,7 +160,7 @@ OPTION_TIPS = {
                       'shuffled item. The scrub still announces its vanilla item; you get the placed one. '
                       'Low price: 10 rupees. Remake price: 40 and 100 rupees (100 needs the Adult\'s Wallet). '
                       'Refill scrubs and Dream World scrubs are not included. To be confirmed in game.',
-    'shopsanity': 'Up to 8 slots of each shop sell shuffled items for 10 rupees (the Market bazaar, potion '
+    'shopsanity': 'Up to 8 slots of each shop sell shuffled items at the configured price (the Market bazaar, potion '
                   'shop and bombchu shop count as three shops). One copy of every purchase required by '
                   'the logic stays on sale, except with "Whole shops": every slot is shuffled and refills '
                   'come from the world. The mask shop is kept.',
@@ -224,7 +224,7 @@ SETTING_GROUPS = (
     ('Shuffled locations', 'Where items can be found.',
      ['shuffle_chests', 'chest_matching', 'tokensanity', 'shuffle_freestanding_items', 'shuffle_npc_gifts',
       'shuffle_quest_rewards', 'shuffle_boss_rewards', 'shuffle_great_fairies', 'shuffle_song_items',
-      'shopsanity', 'shuffle_scrubs']),
+      'shopsanity', 'shuffled_shop_price', 'shuffle_scrubs']),
     ('Pots, crates and scenery', 'The first item of each source is shuffled, then the vanilla loot.',
      ['shuffle_pots', 'shuffle_crates', 'shuffle_beehives', 'shuffle_bushes', 'shuffle_rocks', 'shuffle_trees']),
     ('Dungeon contents', '',

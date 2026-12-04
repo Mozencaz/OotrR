@@ -31,7 +31,7 @@ import uuid
 
 from oot_rando.formats import byml_codec
 from oot_rando.formats.inspect_resources import sarc
-from oot_rando.game.item_forms import (WORLD_CANONICAL, DROP_PREFIX, SHOP_PREFIX, build_pack, canonical_of,
+from oot_rando.game.item_forms import (WORLD_CANONICAL, DEFAULT_SHOP_PRICE, DROP_PREFIX, SHOP_PREFIX, build_pack, canonical_of,
                         is_derived, add_rsdb_rows, resolve_components, underwater_actor, copy_ref, pack_path)
 from oot_rando.patching.soul_adapter import FLAG_PREFIX as SOUL_FLAG_PREFIX, murmur3
 
@@ -683,7 +683,7 @@ def vanilla_drop_files(record, read_pack):
     return files, '?' + param
 
 
-def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None):
+def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None, *, shop_price=DEFAULT_SHOP_PRICE):
     """Build unique pickups and event graphs, and append their RSDB rows.
 
     ``read_pack`` sees normal/generated soul packs. ``read_raw`` returns raw
@@ -700,7 +700,7 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None):
             progress(f'Building first-collection actors: {index + 1}/{len(records)}')
         if record.get('kind') == 'shop':
             standard = record['original_reward_actor']
-            raw, template = build_pack(standard, read_pack, byml_codec)
+            raw, template = build_pack(standard, read_pack, byml_codec, shop_price=shop_price)
             files = sarc(raw)
             document = byml_codec.load(files.pop(f'Actor/{standard}.engine__actor__ActorParam.bgyml'))
             if SHOP_AI_MEMBER not in files:
@@ -715,7 +715,7 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None):
             document['root']['Components']['AIInfoRef'] = '?' + ai_info
             files[f'Actor/{record["actor"]}.engine__actor__ActorParam.bgyml'] = byml_codec.dump(document)
             new['Pack/Actor/' + record['actor'] + '.pack.zs'] = (byml_codec.build_sarc(files), template)
-            _alias_rows(tables, standard, record['actor'])
+            _alias_rows(tables, standard, record['actor'], shop_price=shop_price)
             continue
         if event is None:
             global_ai = sarc(read_raw(EVENT_PACK))
@@ -779,7 +779,7 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None):
     return new
 
 
-def _alias_rows(tables, standard, actor):
+def _alias_rows(tables, standard, actor, *, shop_price=DEFAULT_SHOP_PRICE):
     """RSDB rows of ``actor``: those of the derived reward ``standard``, renamed."""
     # Reuse the existing derived-row builder under a temporary name, then
     # rename only those freshly appended rows. Their reward metadata stays.
@@ -789,13 +789,13 @@ def _alias_rows(tables, standard, actor):
         # location. Build rows in an isolated copy and copy only the alias.
         scratch = {name: [copy.deepcopy(row) for row in rows if row['__RowId'] != standard]
                    for name, rows in tables.items()}
-        add_rsdb_rows(scratch, [standard])
+        add_rsdb_rows(scratch, [standard], shop_price=shop_price)
         for name, rows in scratch.items():
             row = copy.deepcopy(next(row for row in rows if row['__RowId'] == standard))
             row['__RowId'] = actor
             tables[name].append(row)
     else:
-        add_rsdb_rows(tables, [standard])
+        add_rsdb_rows(tables, [standard], shop_price=shop_price)
         for rows in tables.values():
             row = next(row for row in rows if row['__RowId'] == standard)
             row['__RowId'] = actor

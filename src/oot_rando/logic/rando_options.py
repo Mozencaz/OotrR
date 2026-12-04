@@ -7,6 +7,8 @@ with their reason, and the backend refuses them.
 """
 from dataclasses import dataclass
 
+from oot_rando.game.item_forms import DEFAULT_SHOP_PRICE
+
 OK = None  # marker: supported value
 
 
@@ -227,11 +229,16 @@ OPTIONS = [
             ('7', '7 items', OK), ('8', '8 items', OK), ('all', 'Whole shops (refills too)', OK),
             ('random', '1 to 4 random items', OK)), 'off',
            PILOT + ' Counted per shop (the Market bazaar, potion shop and bombchu shop are three shops). '
-           'Fixed price of 10 rupees; a shuffled slot is sold once. From 1 to 8 items, one copy of each purchase '
+           'A shuffled slot is sold once at the configured shuffled shop price. From 1 to 8 items, one copy of each purchase '
            'the logic uses (shields, tunics, bottle refills, bombchus, nuts, sticks) stays on sale, so a shop may '
            'keep a few vanilla items. "Whole shops" shuffles every slot: the logic then counts on the world for '
            'refills (Blue Fire, bugs, fish, fairies, Deku Baba drops). Masks not included.',
            experimental=('1', '2', '3', '4', '5', '6', '7', '8', 'all', 'random')),
+    Option('shuffled_shop_price', 'Items', 'Shuffled shop price (rupees)', None, DEFAULT_SHOP_PRICE,
+           'Fixed price of every shuffled shelf. Vanilla shelves and Business Scrubs are unchanged. '
+           'No wallet upgrade is needed. Default: 10 rupees.', kind='int',
+           minimum=1, maximum=99, supported_ints=tuple(range(1, 100)),
+           experimental=tuple(v for v in range(1, 100) if v != DEFAULT_SHOP_PRICE)),
     Option('tokensanity', 'Items', 'Gold Skulltulas',
            (('off', 'Vanilla', OK), ('dungeons', 'Dungeons', OK), ('overworld', 'Overworld', OK),
             ('all', 'All', OK)), 'off',
@@ -400,7 +407,7 @@ OUT_OF_SCOPE = ('Entrance shuffle, Master Quest, multiworld and gossip stone hin
 # without the option mean it, and seeds made before the option keep their identity.
 UNRECORDED = {'spiritual_stones': 'all', 'door_of_time_requirement': 'song', 'blue_fire_arrows': False,
               'fake_item_traps': 'none', 'big_poe_first_count': 5,
-              'ganon_trials': 'set', 'medallion_locked_trials': False}
+              'ganon_trials': 'set', 'medallion_locked_trials': False, 'shuffled_shop_price': DEFAULT_SHOP_PRICE}
 
 
 def recorded(values):
