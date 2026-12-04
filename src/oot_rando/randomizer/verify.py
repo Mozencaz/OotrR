@@ -428,12 +428,17 @@ def verify(nup_path, seed_dir):
         if out(lost_dog.CHALLENGES) != expected or gerudo_story['lost_dog_quest'] != details:
             raise ValueError('Unexpected lost dog quest dependency.')
         report['story_fixes'] = report.get('story_fixes', 0) + 1
-    if 'freed' in openings.get('gerudo_fortress', {}):
+    fortress_open = ((manifest.get('settings') or {}).get('full') or {}).get('gerudo_fortress') == 'open'
+    if fortress_open:
+        from oot_rando.patching.world_openings import gerudo_fortress_open_defaults
+        if openings.get('gerudo_fortress', {}).get('defaults') != gerudo_fortress_open_defaults():
+            raise ValueError('Missing fully open fortress defaults.')
+    if fortress_open or 'freed' in openings.get('gerudo_fortress', {}):
         path = gerudo_fortress.CELL_MODULE
         if (seed_dir / 'romfs' / path).read_bytes() != gerudo_fortress.open_completed_cells(nup.read(members[path])):
             raise ValueError('Unexpected completed fortress cell locks.')
         path = gerudo_fortress.UNLOCK_FLOW
-        if (seed_dir / 'romfs' / path).read_bytes() != gerudo_fortress.skip_completed_unlocks(
+        if out(path) != gerudo_fortress.skip_completed_unlocks(
                 decompress(nup.read(members[path]), d))[0]:
             raise ValueError('Unexpected completed fortress cell unlocks.')
     for option, details in openings.items():
@@ -636,6 +641,9 @@ def verify(nup_path, seed_dir):
             from oot_rando.patching import quest_guard, world_openings
             if path == gerudo_fortress.SPIRIT_FLOW and 'freed' in openings.get('gerudo_fortress', {}):
                 original = gerudo_fortress.free_remaining_carpenters(original)[0]
+            if path == gerudo_fortress.UNLOCK_FLOW and (
+                    fortress_open or 'freed' in openings.get('gerudo_fortress', {})):
+                original = gerudo_fortress.skip_completed_unlocks(original)[0]
             for option, quest, floor, flows in (
                     ('zora_fountain', world_openings.ZORA_QUEST, world_openings.ZORA_FLOOR,
                      world_openings.ZORA_FLOWS),

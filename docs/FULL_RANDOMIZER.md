@@ -226,6 +226,16 @@ the shuffled reward. Logic requires child Link at night, with no Zelda's Letter
 or Kakariko gate requirement. Existing seeds need regeneration to include this
 patch. **Not validated in game.**
 
+## Fully open Gerudo Fortress
+
+The **Fully open (start with Membership Card)** option starts with the card
+in the pouch and all four carpenters saved, with the native Spirit quest at
+the step that follows the reward scene. The cell locks are removed and their
+keys remain as pickups, not already collected. This uses the same cell
+opening adapters as One carpenter. It requires a new save.
+The card cannot also be shuffled: the rescue reward is not a check in this
+setting. Use Four carpenters or One carpenter to keep the separate card check.
+
 ## King Zora's gift after Morpha (`story_fixes.py`)
 
 Defeating Morpha before meeting frozen King Zora removes his red ice and releases

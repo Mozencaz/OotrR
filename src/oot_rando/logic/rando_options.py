@@ -136,12 +136,13 @@ OPTIONS = [
            experimental=('open',)),
     Option('gerudo_fortress', 'World', 'Gerudo Fortress',
            (('normal', 'Four carpenters', OK), ('fast', 'One carpenter', OK),
-            ('open', 'Open', 'The Gerudo Membership Card is handed over by the rescue of the last '
-             'carpenter: with every carpenter free from the start its check would be lost.')), 'normal',
+            ('open', 'Fully open (start with Membership Card)', OK)), 'normal',
            'One carpenter: the first carpenter freed, in any cell, ends the fortress and brings the '
            'rescue reward, then frees the remaining carpenters and opens every cell; the keys of the '
            'thieves not yet defeated lie in their cells. '
-           'To be confirmed in game.', experimental=('fast',)),
+           'Fully open: start with the Membership Card, every carpenter rescued and every cell open. '
+           'Their keys are still in their cells. Cannot be combined with shuffling the Membership Card. '
+           'Requires a new save. To be confirmed in game.', experimental=('fast', 'open')),
     Option('open_gerudo_valley_bridge', 'World', 'Gerudo Valley bridge repaired',
            ((False, OK), (True, OK)), False,
            'The adult crosses the repaired Gerudo Valley bridge on foot from the start. '
@@ -491,6 +492,9 @@ def validate(values, supported_only=False):
     if result['starting_age'] == 'adult':
         result['open_door_of_time'] = True   # the adult starts beyond the door: it stands open
     if supported_only:
+        if result['gerudo_fortress'] == 'open' and result['shuffle_gerudo_card']:
+            raise ValueError('Fully open Gerudo Fortress starts with the Membership Card: '
+                             'disable shuffling the Membership Card or select another fortress setting.')
         moved = result['shuffle_smallkeys'] not in ('vanilla', 'remove')
         if moved and result['key_rings'] == 'off':
             raise ValueError('Small keys out of their place: set "Key rings" (remake keys are generic).')
