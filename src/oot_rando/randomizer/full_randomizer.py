@@ -24,6 +24,7 @@ from oot_rando.game.extra_sources import CHILD_WALLET
 from oot_rando.game.extra_sources import scrub_price
 from oot_rando.game.remake_world import FOLDER_AP_DUNGEON as _AP_DUNGEON
 from oot_rando.game.remake_world import rule_members
+from oot_rando.catalog.keys import GANON_BOSS_KEY
 from oot_rando.patching.key_adapter import BOSS_KEY_DUNGEONS
 from oot_rando.patching.key_adapter import RING_DUNGEONS
 from oot_rando.patching.key_adapter import ring_item
@@ -419,6 +420,8 @@ def prepare(data, options, groups, enemies, seed_key, open_forest=True, progress
             if kept_for_child_trade(entry, options):
                 return False
             return entry['kind'] != 'junk' or entry['reason'] in SAFE_JUNK
+        if item == GANON_BOSS_KEY:
+            return item in removed_keys
         if not options['shuffle_chests']:
             return False
         if item in ring_keys:
@@ -430,7 +433,7 @@ def prepare(data, options, groups, enemies, seed_key, open_forest=True, progress
         if item in boss_keys:
             return True
         if item.startswith('Boss Key ('):
-            return (item in key_dungeons or item in removed_keys) and 'Ganons Castle' not in item
+            return item in key_dungeons or item in removed_keys
         if is_mapcompass(item):
             return options['shuffle_mapcompass'] in ('dungeon', 'remove', 'startwith', 'any_dungeon',
                                                      'overworld', 'keysanity')
@@ -441,6 +444,10 @@ def prepare(data, options, groups, enemies, seed_key, open_forest=True, progress
         return True
 
     shuffled = {gid: e for gid, e in matches.items() if in_scope(e)}
+    if GANON_BOSS_KEY in removed_keys:
+        tower_chests = [e for e in shuffled.values() if e['vanilla'] == GANON_BOSS_KEY]
+        if len(tower_chests) != 1 or tower_chests[0]['ap'] != ['Ganons Tower Boss Key Chest']:
+            raise FillError("Could not match the native Ganondorf boss key chest.")
     # Shopsanity: N slots per shop; every purchase the logic uses keeps one vanilla copy
     # (a shuffled slot is sold once: refills such as Blue Fire must stay buyable), except
     # in the "all" mode, where the logic loses them and relies on their world sources.
@@ -903,7 +910,9 @@ def covered_by_start_values(item, options):
         return options['shuffle_mapcompass'] == 'startwith'
     if item.startswith('Small Key ('):
         return options['shuffle_smallkeys'] == 'remove'
-    if item.startswith('Boss Key (') and 'Ganons Castle' not in item:
+    if item == GANON_BOSS_KEY:
+        return options['shuffle_ganon_bosskey'] == 'remove'
+    if item.startswith('Boss Key ('):
         return options['shuffle_bosskeys'] == 'remove'
     return False
 

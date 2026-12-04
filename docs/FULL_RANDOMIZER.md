@@ -111,6 +111,13 @@ shuffled reward only once (`repeatable_adapter.py`), then go back to their vanil
   (`event_patch.add_start_values`, `key_adapter.start_dungeon_values`):
   `IsGetMap`/`IsGetCompass`, `SmallKeyNum` = the AP key count, `IsGetBossKey` of the
   five temples. Their chests hold rupees; the logic holds the keys from the start.
+* **Ganon's Boss Key = Start with key**: on a new save, grant the separate
+  `DungeonInfo.InsideGanonCastle.IsGetBossKey` flag read by the native boss door
+  chain lock. Link still opens the door normally; the bridge, the trials, and
+  the key settings of the other dungeons do not change. The tower boss key
+  chest becomes a shuffled check even if the other chests are off. Supported
+  in solo and Archipelago. Tested through native resource generation and
+  replay; playing the resulting seed is still needed.
   **Not validated in game.**
 * **Day/night cycle from the start**: vanilla holds the clock until Kaepora's first
   Hyrule Field arrival (`Goto_HyruleCastle_Kaepora_00`). Its saved effects

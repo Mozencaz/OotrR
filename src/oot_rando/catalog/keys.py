@@ -145,4 +145,7 @@ def is_key_actor(actor):
 
 
 # Tracker: Ganon's Castle boss key (Ganon's Tower) is shown with the temples' ones.
-TRACKED_BOSS_KEYS = BOSS_KEY_DUNGEONS + ('InsideGanonCastle',)
+GANON_CASTLE = 'InsideGanonCastle'
+GANON_BOSS_KEY = f'Boss Key ({FOLDER_DUNGEON[GANON_CASTLE]})'
+GANON_BOSS_KEY_FLAG = f'DungeonInfo.{GANON_CASTLE}.IsGetBossKey'
+TRACKED_BOSS_KEYS = BOSS_KEY_DUNGEONS + (GANON_CASTLE,)

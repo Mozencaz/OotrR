@@ -73,6 +73,7 @@ from oot_rando.catalog.keys import (  # noqa: F401  (moved to oot_rando.catalog.
     is_key_actor,
     TRACKED_BOSS_KEYS,
 )
+from oot_rando.catalog.keys import GANON_BOSS_KEY, GANON_BOSS_KEY_FLAG
 from oot_rando.formats.evfl_tools import params_by_event, parse_flow
 ACTION_GUIDE_FLOW = 'Event/EventFlow/ActionGuide.bfevfl.zs'
 ACTION_GUIDE_ENTRY = 'ActionGuide'
@@ -124,7 +125,9 @@ def start_dungeon_values(options):
     * maps and compasses "Start with": ``IsGetMap``/``IsGetCompass`` of every dungeon;
     * small keys "Removed": ``SmallKeyNum`` = every key of the dungeon (AP count),
       so the locked doors open as if the keys were found (an extra key is harmless);
-    * boss keys "Removed": ``IsGetBossKey`` of the five temples (Ganon's key apart).
+    * boss keys "Removed": ``IsGetBossKey`` of the five temples;
+    * Ganon's Boss Key "Start with key": the separate saved castle flag read by
+      the native boss chain lock. No lock or room-entry flag is patched.
     """
     values = {}
     if options.get('shuffle_mapcompass') == 'startwith':
@@ -138,6 +141,8 @@ def start_dungeon_values(options):
     if options.get('shuffle_bosskeys') == 'remove':
         for folder in BOSS_KEY_DUNGEONS:
             values[f'DungeonInfo.{folder}.IsGetBossKey'] = True
+    if options.get('shuffle_ganon_bosskey') == 'remove':
+        values[GANON_BOSS_KEY_FLAG] = True
     return values
 
 
@@ -148,6 +153,8 @@ def start_logic_items(options):
         items.update({small_key_item(folder): count for folder, count in RING_DUNGEONS.items()})
     if options.get('shuffle_bosskeys') == 'remove':
         items.update({f'Boss Key ({FOLDER_DUNGEON[folder]})': 1 for folder in BOSS_KEY_DUNGEONS})
+    if options.get('shuffle_ganon_bosskey') == 'remove':
+        items[GANON_BOSS_KEY] = 1
     return items
 
 
