@@ -397,7 +397,7 @@ class PlayerWorld:
         return {'format': PATCH_FORMAT, 'version': PATCH_VERSION, 'game': GAME, 'game_build': game_build,
                 'world': self.catalog['world'], 'scan': self.catalog['scan'],
                 'seed_name': seed_name, 'slot_name': slot_name, 'player': player, 'seed_key': self.seed_key,
-                'options': self.options, 'open_forest': self.open_forest,
+                'options': rando_options.record_ocarinas(self.options), 'open_forest': self.open_forest,
                 'placements': {gid: placements[gid] for gid in sorted(placements)},
                 'remote': remote, 'precollected': list(precollected),
                 'location_ids': {gid: stable_id('location', self.names[gid]) for gid in sorted(self.names)}}
