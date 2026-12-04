@@ -189,7 +189,10 @@ def verify(nup_path, seed_dir):
     # Fake item traps: in chests and ground checks (never gifts or shops), as their own actor.
     from oot_rando.catalog.traps import is_trap_item, trap_actor
     from oot_rando.game.extra_sources import EVENT_SOURCES
-    placed_trap_items = sorted({p['ap_item'] for p in full if is_trap_item(p['ap_item'])})
+    traps = [p['ap_item'] for p in full if is_trap_item(p['ap_item'])]
+    placed_trap_items = sorted(set(traps))
+    if len(placed_trap_items) != len(traps):
+        raise ValueError('Duplicate fake item trap: each disguise can freeze only once.')
     for placement in full:
         if not is_trap_item(placement['ap_item']):
             continue
@@ -201,6 +204,10 @@ def verify(nup_path, seed_dir):
     trap_level = rando_options.stored_value(manifest['settings']['full'] or {}, 'fake_item_traps')
     if placed_trap_items and trap_level == 'none':
         raise ValueError('Fake item traps without their option.')
+    if trap_level == 'custom':
+        count = rando_options.stored_value(manifest['settings']['full'], 'fake_item_trap_count')
+        if len(placed_trap_items) > count:
+            raise ValueError('More fake item traps than the custom maximum.')
     for placement in full:
         reward = placement.get('reward_actor', placement['actor'])
         canonical = canonical_of(reward) if is_derived(reward) else reward

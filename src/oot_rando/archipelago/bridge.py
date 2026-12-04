@@ -48,7 +48,7 @@ MAX_PATCH_BYTES = 256 * 1024 * 1024
 # Item standing in for another player's item: given by any location form.
 FOREIGN_STANDIN = 'Rupee (1)'
 # Remake options that are not exposed to Archipelago (fixed, or replaced by an AP common option).
-AP_SKIPPED = {'accessibility', 'fake_item_traps'}
+AP_SKIPPED = {'accessibility', 'fake_item_traps', 'fake_item_trap_count'}
 FILLER = ('Rupee', 'Rupees (', 'Deku Nuts (', 'Deku Stick', 'Arrows (', 'Bombs (', 'Deku Seeds (', 'Bombchus (',
           'Map (', 'Compass (', 'Remake: ', 'Recovery Heart', 'Ice Trap')
 
@@ -114,6 +114,8 @@ def full_options(values):
     options.update(values)
     # Archipelago checks accessibility itself, over every world.
     options['accessibility'] = 'minimal'
+    if options['fake_item_traps'] != 'none':
+        raise ValueError('Fake item traps are not supported in Archipelago.')
     return rando_options.validate(options, supported_only=True), open_forest
 
 
@@ -397,7 +399,8 @@ class PlayerWorld:
         return {'format': PATCH_FORMAT, 'version': PATCH_VERSION, 'game': GAME, 'game_build': game_build,
                 'world': self.catalog['world'], 'scan': self.catalog['scan'],
                 'seed_name': seed_name, 'slot_name': slot_name, 'player': player, 'seed_key': self.seed_key,
-                'options': self.options, 'open_forest': self.open_forest,
+                'options': {name: value for name, value in self.options.items() if name != 'fake_item_trap_count'},
+                'open_forest': self.open_forest,
                 'placements': {gid: placements[gid] for gid in sorted(placements)},
                 'remote': remote, 'precollected': list(precollected),
                 'location_ids': {gid: stable_id('location', self.names[gid]) for gid in sorted(self.names)}}
@@ -463,6 +466,8 @@ def check_patch(patch):
         raise ValueError('Archipelago patch of another game.')
     if type(patch['open_forest']) is not bool or not isinstance(patch['options'], dict):
         raise ValueError('Invalid Archipelago patch: options.')
+    if patch['options'].get('fake_item_traps', 'none') != 'none':
+        raise ValueError('Fake item traps are not supported in Archipelago.')
     if 'player' in patch and patch['player'] is not None and type(patch['player']) is not int:
         raise ValueError('Invalid Archipelago patch: player.')
     placements, remote = patch['placements'], patch['remote']
