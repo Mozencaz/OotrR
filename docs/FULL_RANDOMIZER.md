@@ -499,6 +499,12 @@ preserving the world's fingerprint. Missing stored values mean `song`, and that 
 is omitted from stored settings to preserve earlier seed identities. Behaviour in game
 still needs confirmation.
 
+### Rainbow Bridge
+
+Set `bridge` to `stones` to unlock the Rainbow Bridge scene with all three
+Spiritual Stones, with no medallion requirement. Trials and Ganon's Boss Key
+are unchanged.
+
 ### Adult start (`starting_age` = `adult`)
 
 A new game begins as adult Link at the Temple of Time pedestal. The engine still loads
