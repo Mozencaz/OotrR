@@ -76,7 +76,7 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.27'  # Merge of main 0.8.6 (trials, Big Poes, map tracker) into dev
+GENERATOR_VERSION = '0.12.43'  # Fully open Gerudo Fortress
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 # Increment when romfs/actor/item patches change within the same __version__.
 PATCH_REVISION = 1
@@ -161,6 +161,10 @@ def starting_pouch_items(full):
             piece_actors.append('Obj_Heart_Piece')
             continue
         non_heart_actors.append(actor)
+    if (options or {}).get('gerudo_fortress') == 'open':
+        from oot_rando.catalog.gerudo import CARD_ACTOR
+        if CARD_ACTOR not in non_heart_actors:
+            non_heart_actors.append(CARD_ACTOR)
     rem_pieces = piece_actors[:len(piece_actors) % 4]
     return list(STARTING_ITEMS) + list(held) + non_heart_actors + rem_pieces
 # Archipelago goal flag: after Defeat_Ganon's native "Complete" step (Ganon's death),

@@ -30,12 +30,14 @@ class Option(unittest.TestCase):
     def test_openings_are_offered(self):
         from oot_rando.logic import rando_options
         for option, value in (('zora_fountain', 'open'), ('open_kakariko', 'open'), ('open_door_of_time', True),
-                              ('gerudo_fortress', 'fast'), ('open_gerudo_valley_bridge', True)):
+                              ('gerudo_fortress', 'fast'), ('gerudo_fortress', 'open'),
+                              ('open_gerudo_valley_bridge', True)):
             with self.subTest(option=option):
                 self.assertEqual(rando_options.validate({option: value}, supported_only=True)[option], value)
                 self.assertIn(value, next(o for o in rando_options.OPTIONS if o.name == option).experimental)
-        with self.assertRaises(ValueError):    # the card check would be lost
-            rando_options.validate({'gerudo_fortress': 'open'}, supported_only=True)
+        with self.assertRaisesRegex(ValueError, 'Membership Card'):
+            rando_options.validate({'gerudo_fortress': 'open', 'shuffle_gerudo_card': True},
+                                   supported_only=True)
 
     def test_open_door_lets_the_sword_be_pulled_at_once(self):
         from collections import Counter
