@@ -147,6 +147,19 @@ def output_invariants(nup, members, seed_dir, d):
     return {'grown_resources': grown, 'new_resources': new, 'new_flag_references': flags}
 
 
+def verify_shop_price(pack, actor, price, displayed_price):
+    """Check that the game's buying parameter belongs to this shelf and matches its display."""
+    from oot_rando.game.item_forms import pack_path, resolve_components
+
+    components = resolve_components(pack, actor, byml_codec)
+    table_path = pack_path(components['GameParameterTableRef'])
+    table = byml_codec.load(pack[table_path])['root']['Components']
+    price_path = pack_path(table['PriceParam'])
+    if (f'/{actor}.' not in table_path or f'/{actor}.' not in price_path or
+            byml_codec.load(pack[price_path])['root']['BuyingPrice'] != price or displayed_price != price):
+        raise ValueError('Invalid price for shuffled shelf: ' + actor)
+
+
 def verify(nup_path, seed_dir):
     seed_dir = Path(seed_dir)
     manifest, checks = read_artifact(seed_dir)
@@ -971,6 +984,20 @@ def verify(nup_path, seed_dir):
     derived = set()
     master_actors = {MASTER_SWORD_ACTOR} if manifest['settings']['full'].get('shuffle_master_sword') else set()
     once_actors = {r['actor']: r for r in tracking.get('repeatables', [])}
+    shop_prices = {}
+    if manifest['settings']['full'].get('random_shop_prices', False):
+        from oot_rando.game.item_forms import SHOP_PREFIX, shop_price_for_shelf
+        from oot_rando.patching.repeatable_adapter import SHOP_ONCE_PREFIX
+        seed_key = (manifest['settings'].get('archipelago') or {}).get('seed_key') or manifest['seed_id']
+        for row in full:
+            if row.get('source') != 'shop' or not row.get('reward_actor', row['actor']).startswith(SHOP_PREFIX):
+                continue
+            actor = row['actor']
+            price = shop_price_for_shelf(seed_key, row['id'])
+            if (not actor.startswith(SHOP_ONCE_PREFIX) or actor in shop_prices or
+                    once_actors.get(actor, {}).get('price') != price or row.get('price') != price):
+                raise ValueError('Missing unique price for shuffled shelf: ' + row['id'])
+            shop_prices[actor] = price
     for placement in full:
         actor = placement['actor']
         if actor in once_actors:
@@ -1002,6 +1029,9 @@ def verify(nup_path, seed_dir):
         crcs = {struct.unpack_from('<I', rest, 22 + i * 8)[0] for i in range(count)}
         tables = {name: {row['__RowId'] for row in byml_codec.load(out(path))['root']}
                   for name, path in RSDB_FILES.items()}
+        pouch_prices = ({row['__RowId']: row.get('BuyingPrice')
+                         for row in byml_codec.load(out(RSDB_FILES['PouchActorInfo']))['root']}
+                        if shop_prices else {})
         flags = set()
         if soul_actors:
             gamedata = byml_codec.load(out(GAMEDATA))['root']['Data']
@@ -1029,6 +1059,8 @@ def verify(nup_path, seed_dir):
                         else tables.values())
             if any(actor not in rows for rows in required):
                 raise ValueError('Missing RSDB row: ' + actor)
+            if actor in shop_prices:
+                verify_shop_price(pack, actor, shop_prices[actor], pouch_prices.get(actor))
             if actor in soul_actors and murmur3(FLAG_PREFIX + actor) not in flags:
                 raise ValueError('Missing save flag: ' + actor)
         report['textured_sources'] = len(source_actors)

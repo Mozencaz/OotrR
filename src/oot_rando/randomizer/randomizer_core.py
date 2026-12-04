@@ -76,7 +76,7 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.27'  # Merge of main 0.8.6 (trials, Big Poes, map tracker) into dev
+GENERATOR_VERSION = '0.12.42'  # Per-shelf random Shopsanity prices
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 # Increment when romfs/actor/item patches change within the same __version__.
 PATCH_REVISION = 1
@@ -1196,7 +1196,10 @@ def _build_full(nup, dictionaries_, members, settings, raw_maps, sources, read, 
     plan['event_places'] = map_places.event_places(plan['matches'], maps)     # NPC gifts: where the NPC stands
     from oot_rando.patching.repeatable_adapter import (prepare_repeatables, patch_repeatable_sources,
                                      build_repeatable_packs, register_repeatable_flags)
-    repeatables = prepare_repeatables(plan, maps)
+    shop_price_seed = None
+    if settings.full['random_shop_prices']:
+        shop_price_seed = settings.archipelago['seed_key'] if settings.archipelago is not None else settings_identity(settings)
+    repeatables = prepare_repeatables(plan, maps, shop_price_seed=shop_price_seed)
     repeatable_actors = {r['actor'] for r in repeatables}
     plan['repeatables'] = repeatables
     for record in repeatables:
@@ -1205,6 +1208,8 @@ def _build_full(nup, dictionaries_, members, settings, raw_maps, sources, read, 
             if row['id'] == record['id']:
                 row['reward_actor'] = row['actor']
                 row['actor'] = record['actor']
+                if 'price' in record:
+                    row['price'] = record['price']
     changes, event_changes, lifts = defaultdict(list), defaultdict(list), defaultdict(dict)
     # Unshuffled sources of a fixed progressive level give a token too (full_randomizer.native_sources).
     natives = plan['progressive']['natives']
