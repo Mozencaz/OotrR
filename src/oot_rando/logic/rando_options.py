@@ -148,12 +148,12 @@ OPTIONS = [
            'The carpenters stay in their cells and the last rescue still '
            'brings the Gerudo Membership Card. To be confirmed in game.', kind='bool', experimental=(True,)),
     Option('starting_age', 'World', 'Starting age',
-           (('child', 'Child', OK), ('adult', 'Adult', OK), ('random', 'Random', NO_ADAPTER)), 'child',
+           (('child', 'Child', OK), ('adult', 'Adult', OK), ('random', 'Random', OK)), 'child',
            'Adult: a new game begins as adult Link in the Temple of Time, with the Door of Time open '
            '(the "Door of Time open" option is forced on) and time travel possible both ways at the '
            'pedestal. Link holds the Master Sword (needed to travel back) and the starting inventory '
-           'you choose, nothing else. New save required. To be confirmed in game.',
-           experimental=('adult',)),
+           'you choose, nothing else. Random picks child or adult once per seed. New save required. '
+           'To be confirmed in game.', experimental=('adult', 'random')),
     # ------------------------------------------------------------------- Goal
     Option('bridge', 'Goal', 'Rainbow Bridge',
            (('vanilla', 'Shadow and Spirit medallions (vanilla)', OK), ('open', 'Open', NO_ADAPTER),
@@ -679,6 +679,17 @@ def with_big_poe_counts(options, seed_key):
     """``options`` with the seed's Big Poe counts in place of ``'random'``."""
     first, second = big_poe_counts(options, seed_key)
     return dict(options, big_poe_first_count=first, big_poe_count=second)
+
+
+def with_starting_age(options, seed_key):
+    """Resolve a random starting age once, using a seed-specific domain separate from the fill."""
+    if options.get('starting_age') != 'random':
+        return options
+    from hashlib import sha256
+    coin = sha256((seed_key + '\0starting-age-v1').encode('utf-8')).digest()[0] & 1
+    if coin:
+        return dict(options, starting_age='adult', open_door_of_time=True)
+    return dict(options, starting_age='child')
 
 
 def ap_settings(options, open_forest):

@@ -515,8 +515,10 @@ written there as usual, then `Opening_Introduction` (right after its own quest r
   `start_inventory_from_pool` choice; nothing else is given.
 * The solver already knows the option (`Root Exits`: starting age or `Time Travel`); the
   child side only opens once the pedestal's `Time Travel` is reached.
-* `random` stays unavailable. New save required. The gameplay chain is built from the
-  native flows' dumps only, no game file was run: to be confirmed in game.
+* `random` draws child or adult once from the seed key. In solo settings it stays
+  recorded as `random`; `full_randomizer.resolved_starting_age` records the result
+  for replay. Archipelago stores the resolved age for each player. A child draw keeps
+  the chosen Door of Time setting. New save required; still needs an in-game pilot.
 
 Before accepting a local seed, generation and replay independently sweep its actual
 placements from the starting inventory with every `Time Travel` grant disabled.
