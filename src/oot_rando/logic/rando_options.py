@@ -7,6 +7,8 @@ with their reason, and the backend refuses them.
 """
 from dataclasses import dataclass
 
+from oot_rando.game.item_forms import DEFAULT_SHOP_PRICE
+
 OK = None  # marker: supported value
 
 
@@ -148,23 +150,24 @@ OPTIONS = [
            'The carpenters stay in their cells and the last rescue still '
            'brings the Gerudo Membership Card. To be confirmed in game.', kind='bool', experimental=(True,)),
     Option('starting_age', 'World', 'Starting age',
-           (('child', 'Child', OK), ('adult', 'Adult', OK), ('random', 'Random', NO_ADAPTER)), 'child',
+           (('child', 'Child', OK), ('adult', 'Adult', OK), ('random', 'Random', OK)), 'child',
            'Adult: a new game begins as adult Link in the Temple of Time, with the Door of Time open '
            '(the "Door of Time open" option is forced on) and time travel possible both ways at the '
            'pedestal. Link holds the Master Sword (needed to travel back) and the starting inventory '
-           'you choose, nothing else. New save required. To be confirmed in game.',
-           experimental=('adult',)),
+           'you choose, nothing else. Random picks child or adult once per seed. New save required. '
+           'To be confirmed in game.', experimental=('adult', 'random')),
     # ------------------------------------------------------------------- Goal
     Option('bridge', 'Goal', 'Rainbow Bridge',
-           (('vanilla', 'Shadow and Spirit medallions (vanilla)', OK), ('open', 'Open', NO_ADAPTER),
-            ('stones', 'Stones', NO_ADAPTER), ('medallions', 'All medallions', OK),
-            ('dungeons', 'All medallions and stones', OK), ('tokens', 'Skulltulas', NO_ADAPTER),
+           (('vanilla', 'Shadow and Spirit medallions (vanilla)', OK), ('medallions', 'All medallions', OK),
+            ('dungeons', 'All medallions and stones', OK), ('open', 'No reward required', OK),
+            ('stones', 'All three Spiritual Stones', OK), ('tokens', 'Skulltulas', NO_ADAPTER),
             ('hearts', 'Hearts', NO_ADAPTER)), 'vanilla',
-           'What raises the bridge to Ganon\'s Castle. Vanilla: the Shadow and Spirit Medallions (Zelda\'s '
+           'The bridge scene can play without rewards, with all three Spiritual Stones, or under one of the '
+           'medallion rules. Vanilla: the Shadow and Spirit Medallions (Zelda\'s '
            'revelation no longer needed). All medallions: the six medallions, Light included. All medallions '
            'and stones: the six medallions and the three Spiritual Stones; Zelda\'s revelation does not raise '
            'the bridge. The logic requires the same rewards. To be confirmed in game.',
-           experimental=('medallions', 'dungeons')),
+           experimental=('medallions', 'dungeons', 'open', 'stones')),
     Option('ganon_trials', 'Goal', 'Ganon\'s Castle trials',
            (('set', 'Set number', OK), ('skip', 'Skip', OK), ('random', 'Random number', OK)), 'set',
            'Skip: every trial starts completed and the tower barrier is gone from the start. Set number: '
@@ -227,11 +230,16 @@ OPTIONS = [
             ('7', '7 items', OK), ('8', '8 items', OK), ('all', 'Whole shops (refills too)', OK),
             ('random', '1 to 4 random items', OK)), 'off',
            PILOT + ' Counted per shop (the Market bazaar, potion shop and bombchu shop are three shops). '
-           'Fixed price of 10 rupees; a shuffled slot is sold once. From 1 to 8 items, one copy of each purchase '
+           'A shuffled slot is sold once at the configured shuffled shop price. From 1 to 8 items, one copy of each purchase '
            'the logic uses (shields, tunics, bottle refills, bombchus, nuts, sticks) stays on sale, so a shop may '
            'keep a few vanilla items. "Whole shops" shuffles every slot: the logic then counts on the world for '
            'refills (Blue Fire, bugs, fish, fairies, Deku Baba drops). Masks not included.',
            experimental=('1', '2', '3', '4', '5', '6', '7', '8', 'all', 'random')),
+    Option('shuffled_shop_price', 'Items', 'Shuffled shop price (rupees)', None, DEFAULT_SHOP_PRICE,
+           'Fixed price of every shuffled shelf. Vanilla shelves and Business Scrubs are unchanged. '
+           'No wallet upgrade is needed. Default: 10 rupees.', kind='int',
+           minimum=1, maximum=99, supported_ints=tuple(range(1, 100)),
+           experimental=tuple(v for v in range(1, 100) if v != DEFAULT_SHOP_PRICE)),
     Option('tokensanity', 'Items', 'Gold Skulltulas',
            (('off', 'Vanilla', OK), ('dungeons', 'Dungeons', OK), ('overworld', 'Overworld', OK),
             ('all', 'All', OK)), 'off',
@@ -400,7 +408,7 @@ OUT_OF_SCOPE = ('Entrance shuffle, Master Quest, multiworld and gossip stone hin
 # without the option mean it, and seeds made before the option keep their identity.
 UNRECORDED = {'spiritual_stones': 'all', 'door_of_time_requirement': 'song', 'blue_fire_arrows': False,
               'fake_item_traps': 'none', 'big_poe_first_count': 5,
-              'ganon_trials': 'set', 'medallion_locked_trials': False}
+              'ganon_trials': 'set', 'medallion_locked_trials': False, 'shuffled_shop_price': DEFAULT_SHOP_PRICE}
 
 
 def recorded(values):
@@ -679,6 +687,17 @@ def with_big_poe_counts(options, seed_key):
     """``options`` with the seed's Big Poe counts in place of ``'random'``."""
     first, second = big_poe_counts(options, seed_key)
     return dict(options, big_poe_first_count=first, big_poe_count=second)
+
+
+def with_starting_age(options, seed_key):
+    """Resolve a random starting age once, using a seed-specific domain separate from the fill."""
+    if options.get('starting_age') != 'random':
+        return options
+    from hashlib import sha256
+    coin = sha256((seed_key + '\0starting-age-v1').encode('utf-8')).digest()[0] & 1
+    if coin:
+        return dict(options, starting_age='adult', open_door_of_time=True)
+    return dict(options, starting_age='child')
 
 
 def ap_settings(options, open_forest):

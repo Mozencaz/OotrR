@@ -185,6 +185,10 @@ def verify(nup_path, seed_dir):
                                   # options drawn from the seed key (random key rings) must match
                                   seed_key=(manifest['settings'].get('archipelago') or {}).get('seed_key')
                                   or manifest['seed_id'])
+    resolved_options = plan['options']
+    if manifest['settings']['full'].get('starting_age') == 'random':
+        if manifest['full_randomizer'].get('resolved_starting_age') != resolved_options['starting_age']:
+            raise ValueError('Recorded starting age differs from the seed draw.')
     tokens, natives = plan['progressive']['tokens'], plan['progressive']['natives']
     # Fake item traps: in chests and ground checks (never gifts or shops), as their own actor.
     from oot_rando.catalog.traps import is_trap_item, trap_actor
@@ -469,7 +473,7 @@ def verify(nup_path, seed_dir):
         bridge = rando_options.stored_value((manifest.get('settings') or {}).get('full') or {}, 'bridge')
         if not story_fixes.scene_expressions_applied(out(GAMEDATA), bridge):
             raise ValueError('Unexpected scene conditions in the game data.')
-        opened = bool(((manifest.get('settings') or {}).get('full') or {}).get('open_door_of_time'))
+        opened = resolved_options['open_door_of_time']
         for module, key, fix in story_fixes.scene_module_fixes():
             # Earlier seeds did not patch these shop and child gate modules.
             if key in ('kakariko_gate_closed', 'kakariko_gate_open', 'bombchu_shop_open', 'link_goron_spawn') and key not in manifest['skips']['story_fixes']:
@@ -747,7 +751,7 @@ def verify(nup_path, seed_dir):
                 from oot_rando.patching.event_patch import starting_item_events
                 full_ctx = {'archipelago': manifest.get('archipelago'),
                             'starting': manifest.get('starting'),
-                            'options': (manifest.get('settings') or {}).get('full')}
+                            'options': resolved_options}
                 mf_start_vals = manifest.get('start_values') or {}
                 heart_vals = starting_heart_values(full_ctx)
                 has_heart_start_vals = bool(heart_vals) and 'PlayerStatus.MaxLife' in mf_start_vals
@@ -782,7 +786,7 @@ def verify(nup_path, seed_dir):
                     values = dict(values, **presentation_flags)
                 values = dict(values, **ganon_trials.start_values(required_trials))
                 from oot_rando.patching import adult_start, child_castle_skip
-                if adult_start.enabled((manifest.get('settings') or {}).get('full')):
+                if adult_start.enabled(resolved_options):
                     # Adult start: era flag, then the banc change to the Temple of Time.
                     if (skips.get('story_fixes') or {}).get('adult_start', {}).get('events') != list(adult_start.event_params()):
                         raise ValueError('Adult start events differ from the settings.')
@@ -997,11 +1001,20 @@ def verify(nup_path, seed_dir):
     sensor_actors = {SENSOR_ACTOR} if placed_trap_items else set()
     generated = soul_actors | derived | master_actors | source_actors | sensor_actors
     if generated:
+        from oot_rando.game.item_forms import SHOP_PREFIX, pack_path as component_path, resolve_components
         rest = decompress((seed_dir / 'romfs' / RESTBL).read_bytes(), d)
         count = struct.unpack_from('<I', rest, 14)[0]
         crcs = {struct.unpack_from('<I', rest, 22 + i * 8)[0] for i in range(count)}
         tables = {name: {row['__RowId'] for row in byml_codec.load(out(path))['root']}
                   for name, path in RSDB_FILES.items()}
+        shop_actors = {
+            actor for actor in derived
+            if actor.startswith(SHOP_PREFIX)
+            or once_actors.get(actor, {}).get('kind') == 'shop'
+        }
+        shop_prices = ({row['__RowId']: row.get('BuyingPrice')
+                        for row in byml_codec.load(out(RSDB_FILES['PouchActorInfo']))['root']}
+                       if shop_actors else {})
         flags = set()
         if soul_actors:
             gamedata = byml_codec.load(out(GAMEDATA))['root']['Data']
@@ -1029,6 +1042,12 @@ def verify(nup_path, seed_dir):
                         else tables.values())
             if any(actor not in rows for rows in required):
                 raise ValueError('Missing RSDB row: ' + actor)
+            if actor in shop_actors:
+                components = resolve_components(pack, actor, byml_codec)
+                parameters = byml_codec.load(pack[component_path(components['GameParameterTableRef'])])['root']
+                price = byml_codec.load(pack[component_path(parameters['Components']['PriceParam'])])['root']
+                if not price.get('BuyingPrice') == shop_prices.get(actor) == resolved_options['shuffled_shop_price']:
+                    raise ValueError('Wrong shuffled shop price: ' + actor)
             if actor in soul_actors and murmur3(FLAG_PREFIX + actor) not in flags:
                 raise ValueError('Missing save flag: ' + actor)
         report['textured_sources'] = len(source_actors)

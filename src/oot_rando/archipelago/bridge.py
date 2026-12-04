@@ -252,8 +252,8 @@ class PlayerWorld:
         self.values = dict(values)
         self.options, self.open_forest = full_options(values)
         # Random Big Poe counts drawn once here: the patch carries the counts themselves.
-        from oot_rando.logic.rando_options import with_big_poe_counts
-        self.options = with_big_poe_counts(self.options, seed_key)
+        from oot_rando.logic.rando_options import with_big_poe_counts, with_starting_age
+        self.options = with_starting_age(with_big_poe_counts(self.options, seed_key), seed_key)
         self.c = prepare(data, self.options, copy.deepcopy(catalog['groups']), copy.deepcopy(catalog['enemies']),
                          seed_key, self.open_forest, extra=copy.deepcopy(catalog['extra']))
         missing = sorted(g for g in self.c.shuffled if g not in catalog['locations'])
@@ -394,10 +394,13 @@ class PlayerWorld:
         # Every item found in another world must be one the game can be handed
         # (patching.ap_mailbox): fail at generation, not with a softlock in game.
         records(remote)
+        options = dict(self.options)
+        if options['shuffled_shop_price'] == rando_options.UNRECORDED['shuffled_shop_price']:
+            options.pop('shuffled_shop_price')
         return {'format': PATCH_FORMAT, 'version': PATCH_VERSION, 'game': GAME, 'game_build': game_build,
                 'world': self.catalog['world'], 'scan': self.catalog['scan'],
                 'seed_name': seed_name, 'slot_name': slot_name, 'player': player, 'seed_key': self.seed_key,
-                'options': self.options, 'open_forest': self.open_forest,
+                'options': options, 'open_forest': self.open_forest,
                 'placements': {gid: placements[gid] for gid in sorted(placements)},
                 'remote': remote, 'precollected': list(precollected),
                 'location_ids': {gid: stable_id('location', self.names[gid]) for gid in sorted(self.names)}}

@@ -320,6 +320,7 @@ def prepare(data, options, groups, enemies, seed_key, open_forest=True, progress
     options = rando_options.validate(options, supported_only=True)
     # Random Big Poe counts: drawn from the seed, the logic sees the counts.
     options = rando_options.with_big_poe_counts(options, seed_key)
+    options = rando_options.with_starting_age(options, seed_key)
     settings = ap_settings(options, open_forest)
     trials = required_trials(options, seed_key)
     if trials != TRIALS:
@@ -751,6 +752,7 @@ def plan(data, options, groups, enemies, seed_key, open_forest=True, progress=No
                      for loc in sphere if loc.startswith('Remake|')}
         return {'beatable': state.has('Triforce') and not child_missing and not soul_missing,
                 'before_adult_missing': child_missing, 'spheres': sphere_of, 'sphere_count': len(spheres),
+                'options': options,
                 'unreachable_souls': soul_missing,
                 'unreachable': sorted(g for g in logic_locations if vname(g) not in collected),
                 'progressive': progressive_plan(forced, c.natives),

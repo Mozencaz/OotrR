@@ -20,8 +20,27 @@ class AdultStartOptionTests(unittest.TestCase):
         values = rando_options.validate({'starting_age': 'adult'}, supported_only=True)
         self.assertEqual(values['starting_age'], 'adult')
         self.assertIn('Starting age = adult', rando_options.experimental_choices(values))
-        with self.assertRaises(ValueError):
-            rando_options.validate({'starting_age': 'random'}, supported_only=True)
+
+    def test_random_draw_keeps_the_requested_setting_and_matches_the_solver(self):
+        from oot_rando.randomizer.full_randomizer import prepare
+        from oot_rando.randomizer.randomizer_core import Settings
+
+        values = rando_options.validate({'starting_age': 'random'}, supported_only=True)
+        settings = Settings('random test', randomize_chests=False, full=values)
+        self.assertEqual(settings.to_dict()['full']['starting_age'], 'random')
+        self.assertIn('Starting age = random', rando_options.experimental_choices(values))
+        self.assertFalse(values['open_door_of_time'])
+        world = World()
+        ages = set()
+        for key in ('example-0', 'example-1', 'example-2', 'example-3'):
+            resolved = rando_options.with_starting_age(values, key)
+            c = prepare(world, values, {}, [], key, extra={})
+            self.assertEqual(c.settings['starting_age'], resolved['starting_age'])
+            self.assertEqual(c.options, resolved)
+            ages.add(resolved['starting_age'])
+            self.assertEqual(resolved['open_door_of_time'], resolved['starting_age'] == 'adult')
+        self.assertEqual(ages, {'child', 'adult'})
+        self.assertEqual(values['starting_age'], 'random')
 
     def test_adult_start_opens_the_door_of_time(self):
         self.assertFalse(rando_options.validate({})['open_door_of_time'])
@@ -43,10 +62,11 @@ class AdultStartOptionTests(unittest.TestCase):
         self.assertEqual(params[adult_start.WAIT_EVENT], {'IsWaitEnd': True, 'Frames': 30})
 
     def test_ap_yaml_round_trip(self):
-        values = rando_options.validate({'starting_age': 'adult'}, supported_only=True)
-        imported, ignored = rando_options.from_ap_yaml(to_ap_yaml(values))
-        self.assertEqual(imported['starting_age'], 'adult')
-        self.assertEqual(ignored, [])
+        for age in ('adult', 'random'):
+            values = rando_options.validate({'starting_age': age}, supported_only=True)
+            imported, ignored = rando_options.from_ap_yaml(to_ap_yaml(values))
+            self.assertEqual(imported['starting_age'], age)
+            self.assertEqual(ignored, [])
 
 
 class AdultStartLogicTests(unittest.TestCase):
