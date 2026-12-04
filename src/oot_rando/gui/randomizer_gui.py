@@ -122,7 +122,8 @@ OPTION_TIPS = {
     'starting_age': 'Child: the usual start in Kokiri Forest. Adult: a new game begins as adult Link in the '
                     'Temple of Time, the Door of Time open (forced on) and time travel possible both ways at the '
                     'pedestal. Link holds the Master Sword, needed to travel back, plus the starting inventory '
-                    'you choose below, nothing else. New save required. To be confirmed in game.',
+                    'you choose below, nothing else. Random picks child or adult once per seed. New save required. '
+                    'To be confirmed in game.',
     'door_of_time_requirement': 'Play the Song of Time with an ocarina at the door. Choose whether this also '
                                 'needs all three Spiritual Stones, only the Goron Ruby and Zora Sapphire, or '
                                 'no stones. Door of Time open overrides this choice. The stones for Zelda\'s '
