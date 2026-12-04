@@ -213,7 +213,7 @@ OPTION_TIPS = {
 SETTING_GROUPS = (
     ('Open world', 'Zones and quests open from the start.',
      ['game:open_forest', 'starting_age', 'open_kakariko', 'open_door_of_time', 'door_of_time_requirement', 'spiritual_stones', 'zora_fountain', 'gerudo_fortress',
-      'open_gerudo_valley_bridge', 'skip_child_zelda']),
+      'open_gerudo_valley_bridge', 'plant_beans', 'skip_child_zelda']),
     ('Goal', 'What opens the way to Ganon.', ['bridge', 'ganon_trials', 'trials', 'medallion_locked_trials']),
     ('Logic and accessibility', '',
      ['accessibility', 'logic_no_night_tokens_without_suns_song', 'game:skulltulas_always_present']),
@@ -2672,7 +2672,7 @@ class Application(PartiesPage):
             cov = complete['coverage']
             self.result.set(self.result.get() + f'\n{cov["shuffled"]} shuffled locations • {cov["souls"]} souls to find.')
             if complete.get('new_save_required'):
-                self.result.set(self.result.get() + '\nSouls on: start a NEW save.')
+                self.result.set(self.result.get() + '\nStart a NEW save for this seed.')
         coverage = manifest.get('coverage', {}).get('world_chests')
         if coverage:
             self.result.set(self.result.get() + f'\n{coverage["changed_groups"]} ordinary chests changed, '

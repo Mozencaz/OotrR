@@ -499,6 +499,14 @@ preserving the world's fingerprint. Missing stored values mean `song`, and that 
 is omitted from stored settings to preserve earlier seed identities. Behaviour in game
 still needs confirmation.
 
+### Pre-planted Magic Beans (`plant_beans`)
+
+A new game can start with the game's eleven Magic Bean platforms planted. The
+adapter enables only the saved plant flags inside the native small-farm struct;
+it does not touch the separate bug/Skulltula flags, the Magic Bean item, or the
+Zora River bean seller. The solver allows the adult rides without buying or
+planting a bean first. This still needs an in-game pilot.
+
 ### Adult start (`starting_age` = `adult`)
 
 A new game begins as adult Link at the Temple of Time pedestal. The engine still loads

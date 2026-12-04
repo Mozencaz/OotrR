@@ -147,6 +147,9 @@ OPTIONS = [
            'The adult crosses the repaired Gerudo Valley bridge on foot from the start. '
            'The carpenters stay in their cells and the last rescue still '
            'brings the Gerudo Membership Card. To be confirmed in game.', kind='bool', experimental=(True,)),
+    Option('plant_beans', 'World', 'Pre-planted Magic Beans', ((False, OK), (True, OK)), False,
+           'Every native bean platform starts planted. Bug rewards and the bean seller are unchanged. '
+           'New game required. To be confirmed in game.', kind='bool', experimental=(True,)),
     Option('starting_age', 'World', 'Starting age',
            (('child', 'Child', OK), ('adult', 'Adult', OK), ('random', 'Random', NO_ADAPTER)), 'child',
            'Adult: a new game begins as adult Link in the Temple of Time, with the Door of Time open '
@@ -400,7 +403,7 @@ OUT_OF_SCOPE = ('Entrance shuffle, Master Quest, multiworld and gossip stone hin
 # without the option mean it, and seeds made before the option keep their identity.
 UNRECORDED = {'spiritual_stones': 'all', 'door_of_time_requirement': 'song', 'blue_fire_arrows': False,
               'fake_item_traps': 'none', 'big_poe_first_count': 5,
-              'ganon_trials': 'set', 'medallion_locked_trials': False}
+              'ganon_trials': 'set', 'medallion_locked_trials': False, 'plant_beans': False}
 
 
 def recorded(values):
@@ -692,6 +695,8 @@ def ap_settings(options, open_forest):
                                                'logic_no_night_tokens_without_suns_song',
                                                'skip_child_zelda')}
     values['open_forest'] = 'closed_deku' if open_forest else 'closed'
+    if options.get('plant_beans'):
+        values['plant_beans'] = True
     if options.get('medallion_locked_trials'):
         values['medallion_locked_trials'] = True   # absent when off: the logic settings stay as before
     # Which trials remain is drawn from the seed key (full_randomizer.required_trials), not here.
