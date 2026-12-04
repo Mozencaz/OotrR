@@ -499,6 +499,12 @@ preserving the world's fingerprint. Missing stored values mean `song`, and that 
 is omitted from stored settings to preserve earlier seed identities. Behaviour in game
 still needs confirmation.
 
+### Rainbow Bridge
+
+The Rainbow Bridge scene no longer needs a reward when `bridge` is set
+to `open`. The bridge scene still plays once. Trials and Ganon's Boss Key
+are unchanged.
+
 ### Adult start (`starting_age` = `adult`)
 
 A new game begins as adult Link at the Temple of Time pedestal. The engine still loads

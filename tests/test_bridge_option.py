@@ -9,9 +9,9 @@ from oot_rando.patching.soul_adapter import murmur3
 class BridgeOptionTest(unittest.TestCase):
     def test_values_supported(self):
         option = rando_options.BY_NAME['bridge']
-        for value in ('vanilla', 'medallions', 'dungeons'):
+        for value in ('vanilla', 'medallions', 'dungeons', 'open'):
             self.assertTrue(option.supported(value), value)
-        self.assertFalse(option.supported('open'))
+        self.assertFalse(option.supported('tokens'))
         self.assertEqual(option.default, 'vanilla')
 
     def test_vanilla_program_is_unchanged(self):
@@ -45,7 +45,13 @@ class BridgeOptionTest(unittest.TestCase):
         self.assertFalse(self.evaluate(both, medals))
         self.assertFalse(self.evaluate(both, stones))
         with self.assertRaises(ValueError):
-            s._bridge_program('open')
+            s._bridge_program('tokens')
+
+    def test_open_needs_no_reward_and_plays_once(self):
+        played = {murmur3(s.BRIDGE_PLAYED)}
+        program = s._bridge_program('open')
+        self.assertTrue(self.evaluate(program, set()))
+        self.assertFalse(self.evaluate(program, played))
 
     def test_logic_gates_the_castle(self):
         from collections import Counter
@@ -63,6 +69,7 @@ class BridgeOptionTest(unittest.TestCase):
             return 'Ganons Castle Lobby' in state.reached['adult']
         self.assertTrue(reaches('vanilla', ('Shadow Medallion', 'Spirit Medallion')))
         self.assertFalse(reaches('vanilla', ('Shadow Medallion',)))
+        self.assertTrue(reaches('open', ()))
         self.assertTrue(reaches('medallions', MEDALLIONS))
         self.assertFalse(reaches('medallions', MEDALLIONS[:5]))
         self.assertFalse(reaches('dungeons', MEDALLIONS))
