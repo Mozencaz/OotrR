@@ -181,9 +181,12 @@ OPTIONS = [
            'Trial...); entering a trial is needed for its chests and to complete it. To be confirmed in game.',
            kind='bool', experimental=(True,)),
     Option('shuffle_ganon_bosskey', 'Goal', 'Ganon\'s Boss Key',
-           (('vanilla', 'Vanilla', OK), ('remove', 'Removed', NO_ADAPTER), ('dungeon', 'In the castle', NO_ADAPTER),
+           (('vanilla', 'Vanilla', OK), ('remove', 'Start with key', OK), ('dungeon', 'In the castle', NO_ADAPTER),
             ('medallions', 'Medallions', NO_ADAPTER), ('stones', 'Stones', NO_ADAPTER),
-            ('dungeons', 'Dungeons', NO_ADAPTER), ('tokens', 'Skulltulas', NO_ADAPTER)), 'vanilla'),
+            ('dungeons', 'Dungeons', NO_ADAPTER), ('tokens', 'Skulltulas', NO_ADAPTER)), 'vanilla',
+           'Start with key: a new save already has the key to Ganondorf\'s chamber. Its tower chest '
+           'becomes a shuffled check even if other chests are not shuffled. Trials and bridge are unchanged. '
+           'To be confirmed in game.', experimental=('remove',)),
     Option('triforce_hunt', 'Goal', 'Triforce hunt', ((False, OK), (True, NO_ADAPTER)), False, kind='bool'),
     # ------------------------------------------------------------------ Items
     Option('blue_fire_arrows', 'Items', 'Ice arrows melt red ice',
