@@ -1407,8 +1407,9 @@ BRIDGE_MEDALS = ('IsGet.Item_Medal_Shadow', 'IsGet.Item_Medal_Spirit')
 # ``bridge`` option: the rewards (saved ``IsGet.`` flags) that raise the rainbow bridge. ``vanilla`` is
 # the two medallions of the original (plus Zelda's revelation); the others drop the revelation.
 BRIDGE_ALL_MEDALS = tuple('IsGet.Item_Medal_' + name for name in ('Forest', 'Fire', 'Water', 'Shadow', 'Spirit', 'Light'))
-BRIDGE_REWARDS = {'medallions': BRIDGE_ALL_MEDALS,
-                  'dungeons': BRIDGE_ALL_MEDALS + tuple(STONE_FLAG_PREFIX + n for n in STONE_SETS['all'])}
+BRIDGE_STONES = tuple(STONE_FLAG_PREFIX + n for n in STONE_SETS['all'])
+BRIDGE_REWARDS = {'medallions': BRIDGE_ALL_MEDALS, 'dungeons': BRIDGE_ALL_MEDALS + BRIDGE_STONES,
+                  'stones': BRIDGE_STONES}
 ALL_SAGE_FLOW = 'Event/EventFlow/AllSage.bfevfl.zs'
 DEFEAT_GANON_STEPS = ('Ready', 'Step01', 'Step02', 'Step03', 'Step04', 'Step05', 'Step06', 'Step07',
                       'Step08', 'Step09')
