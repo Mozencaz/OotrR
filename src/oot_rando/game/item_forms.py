@@ -42,7 +42,7 @@ DROP_TEMPLATE = 'Obj_DekuNut'
 # Template components that only describe the deku nut itself (its UI icon capture).
 DROP_TEMPLATE_DROPPED = ('CaptureRef',)
 SHOP_TEMPLATE = 'Shop_ArrowBundle_01'
-SHOP_PRICE = 10  # affordable without any wallet upgrade: the logic ignores prices
+DEFAULT_SHOP_PRICE = 10  # affordable without any wallet upgrade: the logic ignores prices
 RSDB_TABLES = ('ActorInfo', 'GameActorInfo', 'PouchActorInfo')
 MODEL_KEYS = ('FmdbName', 'ModelProjectName', 'ModelAabbMax', 'ModelAabbMin', 'ModelVariationFmabName',
               'AnimationResources', 'ASInfoAutoPlayMaterials', 'ELinkUserName')
@@ -417,7 +417,7 @@ def _merge_game_parameters(derived, source, source_components, files, components
     components['GameParameterTableRef'] = '?' + new_table
 
 
-def build_pack(derived, read_pack, codec):
+def build_pack(derived, read_pack, codec, *, shop_price=DEFAULT_SHOP_PRICE):
     """Return the SARC bytes of a derived actor and its template pack path."""
     canonical = canonical_of(derived)
     kind = 'world' if is_world_derived(derived) else 'shop'
@@ -502,7 +502,7 @@ def build_pack(derived, read_pack, codec):
         components['ActorGameDataSetting'] = setting
         price_path = f'GameParameter/PriceParam/{derived}.game__pouchcontent__PriceParam.bgyml'
         files[price_path] = codec.dump({'endian': '<', 'version': 7,
-                                        'root': {'BuyingPrice': SHOP_PRICE, 'SellingPrice': 1}})
+                                        'root': {'BuyingPrice': shop_price, 'SellingPrice': 1}})
         table_ref = components.get('GameParameterTableRef')
         table_path = pack_path(table_ref) if isinstance(table_ref, str) else None
         if table_path not in files:
@@ -516,7 +516,7 @@ def build_pack(derived, read_pack, codec):
     return codec.build_sarc(files), f'Pack/Actor/{template_name}.pack.zs'
 
 
-def add_rsdb_rows(tables, derived_list):
+def add_rsdb_rows(tables, derived_list, *, shop_price=DEFAULT_SHOP_PRICE):
     """Append RSDB rows of derived actors. ``tables`` maps name → row list (sorted after)."""
     by_id = {name: {row['__RowId']: row for row in rows} for name, rows in tables.items()}
     for derived in derived_list:
@@ -556,7 +556,7 @@ def add_rsdb_rows(tables, derived_list):
             elif name == 'GameActorInfo' and source and 'ModelVariationAnims' in source:
                 row['ModelVariationAnims'] = copy.deepcopy(source['ModelVariationAnims'])
             elif name == 'PouchActorInfo' and derived.startswith(SHOP_PREFIX):
-                row['BuyingPrice'], row['SellingPrice'] = SHOP_PRICE, 1
+                row['BuyingPrice'], row['SellingPrice'] = shop_price, 1
             tables[name].append(row)
             rows[derived] = row
     for rows in tables.values():
