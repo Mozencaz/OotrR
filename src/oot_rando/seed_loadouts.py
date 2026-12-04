@@ -39,6 +39,8 @@ def coerce_full_options(raw_full: Any) -> Tuple[Dict[str, Any], List[str]]:
             notes.append(f"Ignored obsolete/unknown option: {key}")
             continue
         opt = rando_options.BY_NAME[key]
+        if key == "shuffle_ocarinas":
+            raw_val = rando_options.normalize_ocarinas(raw_val)
         if opt.kind == "list":
             if isinstance(raw_val, (list, tuple)):
                 allowed_set = set(opt.allowed())

@@ -177,7 +177,12 @@ def enabled_sources(options):
     return result
 
 
-def source_in_scope(entry, sources):
+OCARINA_CHECKS = frozenset({'LW Gift from Saria', 'HF Ocarina of Time Item'})
+
+
+def source_in_scope(entry, sources, ocarinas='quest'):
+    if ocarinas != 'quest' and entry.get('source') == 'quest' and OCARINA_CHECKS.intersection(entry.get('ap', ())):
+        return ocarinas == 'on'
     scope = sources.get(entry.get('source', 'chest'))
     if scope is None:
         return False
@@ -336,7 +341,9 @@ def prepare(data, options, groups, enemies, seed_key, open_forest=True, progress
     sources = enabled_sources(options)
     if extra:
         import copy as _copy
-        chosen = {gid: _copy.deepcopy(e) for gid, e in extra.items() if source_in_scope(e, sources) or adult_start_check(e, options)}
+        ocarinas = options['shuffle_ocarinas']
+        chosen = {gid: _copy.deepcopy(e) for gid, e in extra.items()
+                  if source_in_scope(e, sources, ocarinas) or adult_start_check(e, options)}
         used = {l for e in matches.values() if e['kind'] in ('exact', 'group') for l in e['ap']}
         match_sources(chosen, data, probe, used)
         for gid, entry in chosen.items():
