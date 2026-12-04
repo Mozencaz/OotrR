@@ -21,7 +21,7 @@ ACCEPTED_GENERATORS = (
     ('0.12.5', 'ap-glitchless-v5'), ('0.12.6', 'ap-glitchless-v5'), ('0.12.7', 'ap-glitchless-v5'),
     ('0.12.8', 'ap-glitchless-v5'), ('0.12.16', 'ap-glitchless-v5'), ('0.12.18', 'ap-glitchless-v5'),
     ('0.12.19', 'ap-glitchless-v5'), ('0.12.20', 'ap-glitchless-v5'),
-    ('0.12.21', 'ap-glitchless-v5'), ('0.12.22', 'ap-glitchless-v5'), ('0.12.23', 'ap-glitchless-v5'), ('0.12.24', 'ap-glitchless-v5'), ('0.12.25', 'ap-glitchless-v5'), ('0.12.26', 'ap-glitchless-v5'), ('0.12.27', 'ap-glitchless-v5'))
+    ('0.12.21', 'ap-glitchless-v5'), ('0.12.22', 'ap-glitchless-v5'), ('0.12.23', 'ap-glitchless-v5'), ('0.12.24', 'ap-glitchless-v5'), ('0.12.25', 'ap-glitchless-v5'), ('0.12.26', 'ap-glitchless-v5'), ('0.12.27', 'ap-glitchless-v5'), ('0.12.44', 'ap-glitchless-v5'))
 
 
 QOL_FOLDER = 'OoT_QoL'
