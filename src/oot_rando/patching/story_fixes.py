@@ -1464,35 +1464,61 @@ def door_song_condition_applied(gamedata_raw, requirement='song'):
             == _door_song_program(requirement))
 
 
-def _bridge_program(bridge):
+def _reward_threshold(flags, count):
+    """Emit a factored Boolean threshold over the flags, in postfix order."""
+    if count in (1, len(flags)):
+        op = 4 if count == 1 else 3
+        return [flags[0]] + [step for flag in flags[1:] for step in (flag, [op])]
+    if len(flags) == 3:  # at least two: b AND c, or a AND (b OR c)
+        a, b, c = flags
+        return [b, c, [4], a, [3], b, c, [3], [4]]
+
+    # Split the six flags into two groups. Each feasible distribution of the
+    # required rewards tests a threshold in each group; OR the distributions.
+    split = len(flags) // 2
+    left, right = flags[:split], flags[split:]
+    program = []
+    for left_count in range(max(0, count - len(right)), min(len(left), count) + 1):
+        right_count = count - left_count
+        clause = _reward_threshold(left, left_count) if left_count else []
+        if right_count:
+            clause += _reward_threshold(right, right_count)
+            if left_count:
+                clause.append([3])
+        program = program + clause + [[4]] if program else clause
+    return program
+
+
+def _bridge_program(bridge, bridge_medallions=6):
     from oot_rando.patching.soul_adapter import murmur3
     if bridge == 'vanilla':
         medals = [[0, murmur3(name)] for name in BRIDGE_MEDALS] + [[3]]
         return [[10, murmur3(BRIDGE_VANILLA)], *medals, [0, murmur3(BRIDGE_PLAYED)], [5], [3], [4]]
     if bridge not in BRIDGE_REWARDS:
         raise ValueError('No game adapter for the rainbow bridge requirement: ' + str(bridge))
-    names = BRIDGE_REWARDS[bridge]
-    program = [[0, murmur3(names[0])]]
-    for name in names[1:]:
-        program.extend([[0, murmur3(name)], [3]])
+    flags = [[0, murmur3(name)] for name in BRIDGE_REWARDS[bridge]]
+    count = bridge_medallions if bridge == 'medallions' else len(flags)
+    if type(count) is not int or not 1 <= count <= len(flags):
+        raise ValueError('Rainbow Bridge medallion count must be between 1 and 6.')
+    program = _reward_threshold(flags, count)
     return program + [[0, murmur3(BRIDGE_PLAYED)], [5], [3]]
 
 
-def _scene_programs(bridge='vanilla'):
+def _scene_programs(bridge='vanilla', bridge_medallions=6):
     """{BoolExp name: postfix program}; push Bool 0 / BoolExp 10, AND 3, OR 4, NOT 5."""
     from oot_rando.patching.soul_adapter import murmur3
     return {
         WATER_GATE_OPEN: [[10, murmur3(WATER_GATE_STEP)], [0, murmur3(CHILDHOOD)], [5], [4]],
-        BRIDGE_READY: _bridge_program(bridge),
+        BRIDGE_READY: _bridge_program(bridge, bridge_medallions),
     }
 
 
-def scene_expressions(gamedata_raw, bridge='vanilla'):
+def scene_expressions(gamedata_raw, bridge='vanilla', bridge_medallions=6):
     """GameData with :data:`WATER_GATE_OPEN` and :data:`BRIDGE_READY` (``bridge`` option). Returns (bytes, report)."""
     from oot_rando.patching.soul_adapter import murmur3
     document = byml_codec.load(gamedata_raw)
     data = document['root']['Data']
-    programs = _scene_programs(bridge)
+    programs = _scene_programs(bridge, bridge_medallions)
     known = {int(e['Hash']) for entries in data.values() for e in entries if 'Hash' in e}
     bools = {int(e['Hash']) for e in data['Bool']}
     expressions = {int(e['Hash']) for e in data['BoolExp']}
@@ -1508,11 +1534,11 @@ def scene_expressions(gamedata_raw, bridge='vanilla'):
     return byml_codec.dump(document), {'expressions': list(programs)}
 
 
-def scene_expressions_applied(gamedata_raw, bridge='vanilla'):
+def scene_expressions_applied(gamedata_raw, bridge='vanilla', bridge_medallions=6):
     from oot_rando.patching.soul_adapter import murmur3
     entries = {int(e['Hash']): e for e in byml_codec.load(gamedata_raw)['root']['Data']['BoolExp']}
     return all(murmur3(name) in entries and [[int(v) for v in s] for s in entries[murmur3(name)]['Values']] == program
-               for name, program in _scene_programs(bridge).items())
+               for name, program in _scene_programs(bridge, bridge_medallions).items())
 
 
 def edit_ainb_module(raw, check, edit):

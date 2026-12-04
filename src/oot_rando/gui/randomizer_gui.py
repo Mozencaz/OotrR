@@ -214,7 +214,7 @@ SETTING_GROUPS = (
     ('Open world', 'Zones and quests open from the start.',
      ['game:open_forest', 'starting_age', 'open_kakariko', 'open_door_of_time', 'door_of_time_requirement', 'spiritual_stones', 'zora_fountain', 'gerudo_fortress',
       'open_gerudo_valley_bridge', 'skip_child_zelda']),
-    ('Goal', 'What opens the way to Ganon.', ['bridge', 'ganon_trials', 'trials', 'medallion_locked_trials']),
+    ('Goal', 'What opens the way to Ganon.', ['bridge', 'bridge_medallions', 'ganon_trials', 'trials', 'medallion_locked_trials']),
     ('Logic and accessibility', '',
      ['accessibility', 'logic_no_night_tokens_without_suns_song', 'game:skulltulas_always_present']),
     ('Item pool', 'What is shuffled and what you start with.',
@@ -1372,6 +1372,9 @@ class Application(PartiesPage):
         hits = {}
         for name, record in self.setting_rows.items():
             match = not query or query in record['search']
+            if name == 'bridge_medallions':
+                bridge = self.full_vars.get('bridge')
+                match = match and bridge is not None and bridge.get() == 'medallions'
             if match:
                 hits[record['group']] = hits.get(record['group'], 0) + 1
             # grid_remove() keeps each widget's place; removed ones are no longer grid slaves.
@@ -1434,6 +1437,8 @@ class Application(PartiesPage):
                 continue
             try:
                 changed = self.full_value(rando_options.BY_NAME[name]) != base[name]
+                if name == 'bridge_medallions' and self.full_vars['bridge'].get() != 'medallions':
+                    changed = False
             except Exception:
                 changed = True
             marks = record['marks'][0]
