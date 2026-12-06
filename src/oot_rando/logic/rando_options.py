@@ -246,7 +246,12 @@ OPTIONS = [
            'is the placed one. Refill scrubs (3 items) and Dream World scrubs not included.',
            experimental=('low', 'regular', 'random')),
     Option('shuffle_cows', 'Items', 'Cows', ((False, OK), (True, NO_EVENT)), False, kind='bool'),
-    Option('shuffle_ocarinas', 'Items', 'Ocarinas', ((False, OK), (True, NO_EVENT)), False, kind='bool'),
+    Option('shuffle_ocarinas', 'Items', 'Ocarina rewards',
+           (('quest', 'Follow Quest rewards', OK), ('on', 'Shuffle independently', OK),
+            ('off', 'Keep vanilla', OK)), 'quest',
+           'Controls Saria’s Fairy Ocarina and the Ocarina of Time separately from other quest rewards. '
+           'Songs use the Songs setting. Independent settings still need an in-game pilot.',
+           experimental=('on', 'off')),
     Option('shuffle_child_trade', 'Items', 'Child trade quest',
            (('vanilla', 'Vanilla', OK), ('shuffle', 'Shuffled', NO_EVENT), ('skip_child_zelda', 'Skip Zelda', NO_EVENT)), 'vanilla'),
     Option('shuffle_master_sword', 'Items', 'Master Sword', ((False, OK), (True, OK)), False,
@@ -278,7 +283,8 @@ OPTIONS = [
            kind='bool', experimental=(True,)),
     Option('shuffle_quest_rewards', 'Items', 'Quest rewards',
            ((False, OK), (True, OK)), False,
-           'Fairy Ocarina (Saria), Ocarina of Time, Zelda\'s Letter, Light Arrows, Fire Arrows (Lake Hylia sun), Biggoron Sword, Ruto\'s Letter. '
+           'Ocarinas follow their own setting (by default, they follow this setting). '
+           'Zelda\'s Letter, Light Arrows, Fire Arrows (Lake Hylia sun), Biggoron Sword, Ruto\'s Letter. '
            'Zelda\'s Letter stays Zelda\'s gift while the child trade quest is vanilla: it takes the '
            'Weird Egg\'s slot, and Talon could no longer be woken. '
            'Vanilla cutscene kept, only the item given changes. To be validated in game. Out of scope: trade items, songs.', kind='bool', experimental=(True,)),
@@ -405,12 +411,30 @@ UNRECORDED = {'spiritual_stones': 'all', 'door_of_time_requirement': 'song', 'bl
 
 def recorded(values):
     """``values`` without the options at their unrecorded value: what a seed stores and hashes."""
-    return {name: value for name, value in values.items() if UNRECORDED.get(name) != value}
+    result = {name: value for name, value in values.items() if UNRECORDED.get(name) != value}
+    return record_ocarinas(result)
+
+
+def record_ocarinas(values):
+    # Keep the old default encoding in seed identities and Archipelago patches.
+    if values.get('shuffle_ocarinas') == 'quest':
+        return dict(values, shuffle_ocarinas=False)
+    return values
+
+
+def normalize_ocarinas(value):
+    # Old settings wrote a disabled placeholder while quest rewards drove both ocarinas.
+    if value is False:
+        return 'quest'
+    if value is True:
+        return 'on'
+    return value
 
 
 def stored_value(values, name):
     """Option ``name`` in stored settings (``recorded``, so it may be missing)."""
-    return values.get(name, UNRECORDED.get(name, BY_NAME[name].default))
+    value = values.get(name, UNRECORDED.get(name, BY_NAME[name].default))
+    return normalize_ocarinas(value) if name == 'shuffle_ocarinas' else value
 
 
 def escape_requirement(values):
@@ -457,6 +481,7 @@ def validate(values, supported_only=False):
         raise ValueError('Unknown options: ' + ', '.join(sorted(unknown)))
     result = defaults()
     result.update(values)
+    result['shuffle_ocarinas'] = normalize_ocarinas(result['shuffle_ocarinas'])
     if 'big_poe_first_count' not in values and type(result['big_poe_count']) is int:
         # Settings from before the 1st reward (01/12): keep it below the 2nd.
         result['big_poe_count'] = max(2, result['big_poe_count'])
@@ -552,8 +577,10 @@ def from_ap_yaml(text):
     else:
         raise ValueError(f'"{AP_GAME}" section missing from the YAML.')
     values, ignored = defaults(), []
-    items = list(section.items()) + (list(extra.items()) if isinstance(extra, dict) else [])
-    for key, raw in items:
+    items = [(key, raw, section is not remake) for key, raw in section.items()]
+    if isinstance(extra, dict):
+        items.extend((key, raw, False) for key, raw in extra.items())
+    for key, raw, original_option in items:
         if key == 'open_forest':
             if section is not remake:
                 ignored.append('open_forest: set by "Open the way" in the setup')
@@ -587,6 +614,8 @@ def from_ap_yaml(text):
                 continue
             raw = weighted[0][0]
         option = BY_NAME[key]
+        if key == 'shuffle_ocarinas' and not original_option:
+            raw = normalize_ocarinas(raw)
         if option.kind == 'bool':
             raw = raw if isinstance(raw, bool) else str(raw).lower() in ('true', 'on', '1')
         elif option.kind == 'int' and option.random and str(raw).lower() in ('random', 'randomized'):
