@@ -16,7 +16,7 @@ from oot_rando.game.remake_world import (PROGRESSIVE, BASE_REQUIRED, STATIC_TIER
                           ZONE_LABELS, TRACKED_TYPES, location_zone, source_age, zone_label,
                           TREASURE_GAME_REWARD)
 from oot_rando.game.item_forms import can_take, form_actor, underwater_actor
-from oot_rando.game.extra_sources import match_sources, area_locations
+from oot_rando.game.extra_sources import match_sources, area_locations, rock_scope
 from oot_rando.patching.soul_adapter import plan_souls, chest_requirements, soul_label
 from oot_rando.patching.song_adapter import POSE_AFTER_CUTSCENE, is_song_actor, song_allowed
 from oot_rando.game.extra_sources import BOSS_HEARTS
@@ -158,7 +158,7 @@ SAFE_JUNK = ('no_reliable_ap_match', 'remake_only_area')
 
 
 def enabled_sources(options):
-    """Non-chest source families enabled by the options → scope (all/dungeons/overworld)."""
+    """Non-chest source families enabled by the options → geographic or rock size scope."""
     result = {}
     for source, option, off in (('skulltula', 'tokensanity', 'off'), ('freestanding', 'shuffle_freestanding_items', 'off'),
                                 ('shop', 'shopsanity', 'off'), ('pots', 'shuffle_pots', 'off'),
@@ -173,7 +173,8 @@ def enabled_sources(options):
                                 ('song', 'shuffle_song_items', 'song')):
         value = options.get(option, off)
         if value != off:
-            result[source] = value if value in ('dungeons', 'overworld') else 'all'
+            result[source] = (options.get('rock_shuffle_scope', 'all') if source == 'rocks'
+                              else value if value in ('dungeons', 'overworld') else 'all')
     return result
 
 
@@ -185,6 +186,8 @@ def source_in_scope(entry, sources):
         return entry['folder'] in FOLDER_DUNGEON
     if scope == 'overworld':
         return entry['folder'] not in FOLDER_DUNGEON
+    if scope in ('small', 'large'):
+        return entry.get('source') == 'rocks' and rock_scope(entry) == scope
     return True
 
 
