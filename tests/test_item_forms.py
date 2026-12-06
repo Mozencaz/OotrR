@@ -5,7 +5,7 @@ import unittest
 from oot_rando.formats import byml_codec
 from oot_rando.formats.inspect_resources import sarc
 from oot_rando.game.item_forms import (DROP_PREFIX, DROP_TEMPLATE, GLOW_ACTOR, GLOW_ELINK, NATIVE_WORLD,
-                                       WORLD_POUCH_FLAGS, WORLD_TEMPLATE,
+                                       WORLD_POUCH_FLAGS, WORLD_TEMPLATE, SHOP_TEMPLATE, RSDB_TABLES,
                                        add_rsdb_rows, build_pack, canonical_of, form_actor, is_derived, underwater_actor,
                                        is_world_derived, resolve_components, _table_components)
 
@@ -63,6 +63,49 @@ def fake_packs():
 
 
 class DerivedGameParameterTests(unittest.TestCase):
+    def test_configured_shop_price_is_written_to_pack_and_alias_rows(self):
+        from copy import deepcopy
+        from oot_rando.patching.repeatable_adapter import _alias_rows
+
+        packs = fake_packs()
+        world_path = f'Actor/{WORLD_TEMPLATE}.engine__actor__ActorParam.bgyml'
+        shop_path = f'Actor/{SHOP_TEMPLATE}.engine__actor__ActorParam.bgyml'
+        packs[SHOP_TEMPLATE] = {p: v for p, v in packs[WORLD_TEMPLATE].items() if p != world_path}
+        packs[SHOP_TEMPLATE][shop_path] = packs[WORLD_TEMPLATE][world_path]
+        world_actor = byml_codec.load(packs[WORLD_TEMPLATE][world_path])['root']
+        world_actor['Components']['ActorGameDataSetting'] = 'Work/NoRespawn'
+        packs[WORLD_TEMPLATE][world_path] = doc(world_actor)
+
+        standard = 'Shop_Rando_Item_BombBag_Small'
+        for configured in (1, 10, 87, 99):
+            with self.subTest(price=configured):
+                files = sarc(build_pack(standard, packs.get, byml_codec, shop_price=configured)[0])
+                components = resolve_components(files, standard, byml_codec)
+                table = _table_components(files, components['GameParameterTableRef'], byml_codec)
+                self.assertEqual(byml_codec.load(files[table['PriceParam'][1:]])['root'],
+                                 {'BuyingPrice': configured, 'SellingPrice': 1})
+                tables = {name: [{'__RowId': SHOP_TEMPLATE, 'BuyingPrice': 20},
+                                 {'__RowId': 'Item_BombBag_Small'}] for name in RSDB_TABLES}
+                for existing in (False, True):
+                    case = deepcopy(tables)
+                    if existing:
+                        add_rsdb_rows(case, [standard], shop_price=configured)
+                    _alias_rows(case, standard, 'Shop_Rando_Test', shop_price=configured)
+                    rows = {r['__RowId']: r.get('BuyingPrice') for r in case['PouchActorInfo']}
+                    self.assertEqual(rows[SHOP_TEMPLATE], 20)
+                    self.assertEqual(rows['Shop_Rando_Test'], configured)
+
+    def test_shop_option_limits_and_legacy_settings(self):
+        from oot_rando.archipelago.bridge import to_ap_yaml
+        from oot_rando.logic import rando_options
+
+        self.assertNotIn('shuffled_shop_price', rando_options.recorded(rando_options.defaults()))
+        for value in (0, 100, '10', True):
+            with self.assertRaises(ValueError):
+                rando_options.validate({'shuffled_shop_price': value}, supported_only=True)
+        values = rando_options.validate({'shopsanity': '4', 'shuffled_shop_price': 87}, supported_only=True)
+        self.assertEqual(rando_options.from_ap_yaml(to_ap_yaml(values)), (values, []))
+
     def test_derived_bomb_bag_keeps_bag_capacity(self):
         packs = fake_packs()
         raw, _ = build_pack('Obj_Rando_Item_BombBag_Small', packs.get, byml_codec)

@@ -1001,11 +1001,20 @@ def verify(nup_path, seed_dir):
     sensor_actors = {SENSOR_ACTOR} if placed_trap_items else set()
     generated = soul_actors | derived | master_actors | source_actors | sensor_actors
     if generated:
+        from oot_rando.game.item_forms import DEFAULT_SHOP_PRICE, SHOP_PREFIX, pack_path as component_path, resolve_components
         rest = decompress((seed_dir / 'romfs' / RESTBL).read_bytes(), d)
         count = struct.unpack_from('<I', rest, 14)[0]
         crcs = {struct.unpack_from('<I', rest, 22 + i * 8)[0] for i in range(count)}
         tables = {name: {row['__RowId'] for row in byml_codec.load(out(path))['root']}
                   for name, path in RSDB_FILES.items()}
+        shop_actors = {
+            actor for actor in derived
+            if actor.startswith(SHOP_PREFIX)
+            or once_actors.get(actor, {}).get('kind') == 'shop'
+        }
+        shop_prices = ({row['__RowId']: row.get('BuyingPrice')
+                        for row in byml_codec.load(out(RSDB_FILES['PouchActorInfo']))['root']}
+                       if shop_actors else {})
         flags = set()
         if soul_actors:
             gamedata = byml_codec.load(out(GAMEDATA))['root']['Data']
@@ -1033,6 +1042,13 @@ def verify(nup_path, seed_dir):
                         else tables.values())
             if any(actor not in rows for rows in required):
                 raise ValueError('Missing RSDB row: ' + actor)
+            if actor in shop_actors:
+                components = resolve_components(pack, actor, byml_codec)
+                parameters = byml_codec.load(pack[component_path(components['GameParameterTableRef'])])['root']
+                price = byml_codec.load(pack[component_path(parameters['Components']['PriceParam'])])['root']
+                expected = manifest['settings']['full'].get('shuffled_shop_price', DEFAULT_SHOP_PRICE)
+                if not price.get('BuyingPrice') == shop_prices.get(actor) == expected:
+                    raise ValueError('Wrong shuffled shop price: ' + actor)
             if actor in soul_actors and murmur3(FLAG_PREFIX + actor) not in flags:
                 raise ValueError('Missing save flag: ' + actor)
         report['textured_sources'] = len(source_actors)
