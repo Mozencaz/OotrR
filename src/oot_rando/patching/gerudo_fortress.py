@@ -13,7 +13,9 @@ from oot_rando.patching.soul_adapter import murmur3
 from oot_rando.patching.story_fixes import _Chart
 from oot_rando.formats.evfl_tools import event_params_of
 
-CARD = 'IsGet.Item_Token_Gerudo'
+from oot_rando.catalog.gerudo import CARD_ACTOR
+
+CARD = 'IsGet.' + CARD_ACTOR
 RESCUED = 'SageOfSpirit_IsAfter_Step01_Exp'
 # Fast completion saves every carpenter; before it, this carpenter's own rescue is
 # what completes the fortress. Unlike the Spirit quest step, it cannot become true
@@ -225,6 +227,13 @@ def membership_flow(raw, names):
     return result, {'checks': list(names), 'card': CARD}
 
 
+def released_flags():
+    """Rescued carpenters and defeated thieves, but not their keys or cutscene anchors."""
+    return [f'GerudoFortress_{flag}_{carpenter}'
+            for flag in ('Saved', 'IsAfterHelpCarpenter', 'DestroyGerudoThief')
+            for carpenter in CARPENTERS]
+
+
 def free_remaining_carpenters(raw):
     """Run after the reward cutscene, before advancing the quest to Step02."""
     from evfl.util import make_index
@@ -237,13 +246,8 @@ def free_remaining_carpenters(raw):
     # ``Saved`` is what a native rescue writes (``StepCheck_Clear``): the cell's
     # carpenter is deleted by it and his escaped copy appears outside. Without it
     # the other carpenters stayed behind their opened cells.
-    flags = [f'GerudoFortress_Saved_{c}' for c in CARPENTERS]
-    flags += [f'GerudoFortress_IsAfterHelpCarpenter_{c}' for c in CARPENTERS]
-    # A cell's thief only appears in an event played with its carpenter, who is
-    # gone now: her key (a check) would be lost. Defeated, the key lies in the
-    # cell until picked up (``Destroy`` and not ``IsGet_SmallKey…``), and
-    # neither the thief nor her battle event is created any more.
-    flags += [f'GerudoFortress_DestroyGerudoThief_{c}' for c in CARPENTERS]
+    # Leave each defeated thief's key pickup uncollected.
+    flags = released_flags()
     # ``WarpPointXX_ClearEvent`` stays native (the cell rescued last): each one
     # creates the leader at its cell and places the reward cutscene there.
     for i, flag in reversed(list(enumerate(flags))):

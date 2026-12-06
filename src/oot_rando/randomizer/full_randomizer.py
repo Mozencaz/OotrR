@@ -31,6 +31,7 @@ from oot_rando.patching.key_adapter import small_key_item
 from oot_rando.patching.key_adapter import small_key_item as _small_key
 from oot_rando.patching.key_adapter import start_logic_items
 from oot_rando.catalog.traps import is_trap_item, planned_traps
+from oot_rando.catalog.gerudo import CARD_ITEM, CARD_LOCATION
 
 FILLER_PRIORITY = ('Rupee (1)', 'Rupees (5)', 'Deku Nuts (5)', 'Deku Stick (1)', 'Arrows (5)', 'Bombs (5)',
                    'Rupees (20)', 'Arrows (10)', 'Deku Seeds (30)', 'Bombchus (5)', 'Arrows (30)',
@@ -478,6 +479,8 @@ def prepare(data, options, groups, enemies, seed_key, open_forest=True, progress
 
     # --- logic placements --------------------------------------------------
     base = vanilla_placements(data, logic)
+    if options['gerudo_fortress'] == 'open':
+        base.pop(CARD_LOCATION, None)   # already held; no longer a find
     moved_boss = {e['vanilla'] for g, e in shuffled.items() if e['vanilla'] in boss_keys}
     for entry in matches.values():
         vanilla_key = is_key(entry['vanilla']) and entry['vanilla'] not in key_dungeons
@@ -701,6 +704,8 @@ def prepare(data, options, groups, enemies, seed_key, open_forest=True, progress
     # OoTR/AP vanilla-key compensation: with vanilla Fire Temple keys the logic
     # starts with one extra key (the vanilla layout expects the hammer door order).
     starting = Counter(removed_keys) + Counter(start_items)
+    if options['gerudo_fortress'] == 'open':
+        starting[CARD_ITEM] = 1
     if ('Small Key (Fire Temple)' not in key_dungeons and 'Small Key (Fire Temple)' not in ring_keys
             and 'Small Key (Fire Temple)' not in removed_keys):
         starting['Small Key (Fire Temple)'] += 1
@@ -1105,6 +1110,8 @@ def _result(data, logic, options, matches, shuffled, placed, natives, sphere_of,
         if names:
             playthrough.append({'sphere': index, 'items': sorted(names)})
     checks = tracker_checks(data, matches, shuffled)
+    if options['gerudo_fortress'] == 'open':
+        checks = [check for check in checks if check['id'] != 'ap#' + CARD_LOCATION]
     return {'placements': placements, 'checks': checks, 'spoiler': spoiler, 'playthrough': playthrough,
             'progressive': progressive,
             'souls': souls, 'matches': matches, 'unmatched_ap': unmatched_ap, 'attempts': attempts,

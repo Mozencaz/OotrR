@@ -285,6 +285,25 @@ def gerudo_fortress_fast(read_flow, gamedata_raw, challenges_raw, read_module=No
         'defaults': values, 'guarded': {}, 'freed': freed, 'modules': [g.CELL_MODULE], 'unlock_flow': g.UNLOCK_FLOW}
 
 
+def gerudo_fortress_open_defaults():
+    """Finish the native rescue from frame one, without precollecting any cell key."""
+    from oot_rando.patching import gerudo_fortress as g
+    return dict.fromkeys(g.released_flags(), True) | {
+        g.CARD: True, 'Step_SageOfSpirit': 'Step02', CARPENTERS_HELPED: 4, CARPENTERS_LEFT: 0,
+    }
+
+
+def gerudo_fortress_open(read_flow, gamedata_raw, challenges_raw, read_module):
+    """No rescues to play; open their locks and keep each defeated thief's key pickup."""
+    from oot_rando.patching import gerudo_fortress as g
+    values = gerudo_fortress_open_defaults()
+    files = {g.UNLOCK_FLOW: g.skip_completed_unlocks(read_flow(g.UNLOCK_FLOW))[0],
+             g.CELL_MODULE: g.open_completed_cells(read_module(g.CELL_MODULE))}
+    return game_defaults.set_new_game_defaults(gamedata_raw, values), files, {
+        'defaults': values, 'guarded': {}, 'modules': [g.CELL_MODULE], 'unlock_flow': g.UNLOCK_FLOW,
+    }
+
+
 BRIDGE_MODULE = 'Logic/GerudoValley_Adult_Prefab_9e43.logic.module.ainb'
 
 
@@ -341,6 +360,7 @@ OPENINGS = (('zora_fountain', 'open', zora_fountain_open),
             ('open_kakariko', 'open', kakariko_gate_open),
             ('open_door_of_time', True, door_of_time_open),
             ('gerudo_fortress', 'fast', gerudo_fortress_fast),
+            ('gerudo_fortress', 'open', gerudo_fortress_open),
             ('open_gerudo_valley_bridge', True, gerudo_valley_bridge))
 
 
@@ -355,7 +375,8 @@ def apply_openings(options, read_flow, gamedata_raw, challenges_raw, read_module
             continue
         current = lambda p: files.get(p) or read_flow(p)
         extra = ((lambda p: files.get(p) or read_module(p),)
-                 if opening in (door_of_time_open, gerudo_valley_bridge, gerudo_fortress_fast) else ())
+                 if opening in (door_of_time_open, gerudo_valley_bridge, gerudo_fortress_fast,
+                                   gerudo_fortress_open) else ())
         gamedata, edited, reports[option] = opening(current, gamedata, challenges_raw, *extra)
         files.update(edited)
     if escape_requirement(options) == 'song':
