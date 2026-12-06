@@ -163,6 +163,9 @@ def verify(nup_path, seed_dir):
     members = effective_members(nup)
     out = lambda path: decompress((seed_dir / 'romfs' / path).read_bytes(), d)
     invariants = output_invariants(nup, members, seed_dir, d)
+    if manifest['settings']['full'].get('plant_beans'):
+        from oot_rando.patching import planted_beans
+        planted_beans.check_applied(out(GAMEDATA))
     full = [p for p in spoiler['placements'] if str(p.get('category', '')).startswith('full_')]
     # Reconstruct both alternate-talk rewards from the spoiler, rather than
     # accepting the generator's fallback configuration as independent evidence.

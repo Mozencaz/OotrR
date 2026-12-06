@@ -76,7 +76,7 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.27'  # Merge of main 0.8.6 (trials, Big Poes, map tracker) into dev
+GENERATOR_VERSION = '0.12.44'  # Opt-in pre-planted Magic Beans
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 # Increment when romfs/actor/item patches change within the same __version__.
 PATCH_REVISION = 1
@@ -780,6 +780,9 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
                     decompress(read(CHALLENGES), d),
                     lambda path: extra_raw.get(path) or read(path))
                 extra_raw.update(opened_flows)
+            if options.get('plant_beans'):
+                from oot_rando.patching import planted_beans
+                extra_raw[GAMEDATA] = planted_beans.apply(extra_raw[GAMEDATA])
         gamedata_source = extra_raw.get(GAMEDATA)
         if gamedata_source is None:
             gamedata_source = decompress(read(GAMEDATA), d)
@@ -1089,7 +1092,8 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
                 'logic_world_version': full['logic_world_version'],
                 'logic_world_sha256': full['logic_world_sha256'], 'coverage': full['coverage'], 'attempts': full['attempts'],
                 'experimental': rando_options.experimental_choices(settings.full),
-                'souls': full['souls']['items'], 'new_save_required': bool(full['souls']['items']),
+                'souls': full['souls']['items'],
+                'new_save_required': bool(full['souls']['items'] or settings.full.get('plant_beans')),
                 'derived_actors': full['derived_actors'],
                 'sources': dict(sorted(__import__('collections').Counter(
                     p['source'] for p in full['placements']).items()))}
