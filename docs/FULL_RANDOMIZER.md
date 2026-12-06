@@ -68,7 +68,10 @@ shuffled reward only once (`repeatable_adapter.py`), then go back to their vanil
   hookshot, bow, slingshot, boomerang, bomb bag, hammer, boots, strength, scale, lens,
   magic, elemental arrows, spells, ocarina, Kokiri Sword, Mirror Shield, tunics, Stone
   of Agony). `plentiful`: two copies of each of them, plus one of each medallion,
-  spiritual stone and song (in the pool or not). Each trap replaces a filler item
+  spiritual stone and song (in the pool or not). Custom maximum (solo only): choose
+  an upper limit with `fake_item_trap_count` (defaults to 10). The actual number can
+  be lower when the eligible disguises, spare filler or compatible locations run out.
+  The spoiler log lists the actual trap placements. Each trap replaces a filler item
   (rupees and ammunition, lowest value first; when filler runs out, the first copies
   of the major items come first, then the dungeon rewards and songs, then the second
   copies). Traps go into chests and ground checks (freestanding items, Gold

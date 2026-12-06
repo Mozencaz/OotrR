@@ -86,6 +86,75 @@ class Units(unittest.TestCase):
         self.assertEqual([i for i in result if t.is_trap_item(i)], ['Trap: Progressive Hookshot'])
         self.assertEqual(add_fake_traps(pool, Counter()), pool)
 
+    def test_custom_limit_replaces_only_the_permitted_cheapest_filler(self):
+        from oot_rando.randomizer.full_randomizer import add_fake_traps
+
+        pool = ['Bow', 'Progressive Hookshot', 'Rupees (5)', 'Rupee (1)', 'Rupee (1)']
+        spare = Counter({'Rupee (1)': 1, 'Rupees (5)': 1})
+        replaced = {}
+        custom = add_fake_traps(pool, spare, 'plentiful', limit=1, replaced=replaced)
+        self.assertEqual(custom, ['Bow', 'Progressive Hookshot', 'Rupees (5)', 'Rupee (1)',
+                                  'Trap: Progressive Hookshot'])
+        self.assertEqual(replaced, {'Trap: Progressive Hookshot': 'Rupee (1)'})
+        capped = add_fake_traps(pool, spare, 'plentiful', limit=len(t.CODE_TRAP))
+        self.assertEqual(sum(map(t.is_trap_item, capped)), 2)
+        self.assertIn('Rupee (1)', capped)  # not all copies were in spare
+
+    def test_custom_mode_records_only_an_active_nondefault_count(self):
+        enabled = rando_options.validate({'fake_item_traps': 'custom', 'fake_item_trap_count': 3},
+                                         supported_only=True)
+        self.assertEqual(rando_options.recorded(enabled)['fake_item_trap_count'], 3)
+        self.assertEqual(rando_options.validate({'fake_item_traps': 'custom'})['fake_item_trap_count'], 10)
+        self.assertNotIn('fake_item_trap_count',
+                         rando_options.recorded(dict(enabled, fake_item_traps='plentiful')))
+        for count in (0, len(t.CODE_TRAP) + 1, -1, True):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                rando_options.validate(dict(enabled, fake_item_trap_count=count), supported_only=True)
+
+    def test_custom_generation_and_replay_using_the_bundled_catalog(self):
+        import json
+        from copy import deepcopy
+        from pathlib import Path
+        from zipfile import ZipFile
+
+        from oot_rando.logic.world import World
+        from oot_rando.randomizer import full_randomizer as r
+
+        path = Path(__file__).resolve().parents[1] / 'apworld' / 'oot_remake.apworld'
+        with ZipFile(path) as apworld:
+            catalog = json.loads(apworld.read('oot_remake/catalog.json'))
+        data = World()
+        options = dict(rando_options.defaults(), fake_item_traps='custom', fake_item_trap_count=4,
+                       shopsanity='2', shuffle_npc_gifts=True)
+
+        def game():
+            return deepcopy(catalog['groups']), deepcopy(catalog['enemies'])
+
+        generated = r.plan(data, options, *game(), 'test-custom-fake-traps', extra=deepcopy(catalog['extra']))
+        traps = [p for p in generated['placements'] if t.is_trap_item(p['item'])]
+        self.assertEqual(len(traps), 4)
+        self.assertEqual(len({p['item'] for p in traps}), 4)
+        self.assertTrue(all(p['form'] in ('chest', 'world') for p in traps))
+        forced = {p['id']: p['ap_item'] for p in generated['spoiler']}
+        replay = r.replay(data, options, *game(), forced, seed_key='test-custom-fake-traps',
+                          extra=deepcopy(catalog['extra']))
+        self.assertTrue(replay['beatable'])
+
+        # Full placement still succeeds when all compatible spots are reserved.
+        from unittest.mock import patch
+        original_prepare = r.prepare
+
+        def no_trap_checks(*args, **kwargs):
+            ctx = original_prepare(*args, **kwargs)
+            original_allowed = ctx.allowed
+            ctx.allowed = lambda item, gid: not t.is_trap_item(item) and original_allowed(item, gid)
+            return ctx
+
+        with patch.object(r, 'prepare', no_trap_checks):
+            capped = r.plan(data, options, *game(), 'test-custom-fake-traps', extra=deepcopy(catalog['extra']))
+        self.assertIn('shop', {p['source'] for p in capped['placements']})
+        self.assertFalse(any(t.is_trap_item(p['item']) for p in capped['placements']))
+
     def test_option_off_keeps_seed_identity(self):
         values = rando_options.defaults()
         self.assertEqual(values['fake_item_traps'], 'none')
@@ -95,8 +164,10 @@ class Units(unittest.TestCase):
 
     def test_not_offered_to_archipelago(self):
         from oot_rando.archipelago.bridge import ap_option_specs, full_options
-        self.assertNotIn('fake_item_traps', {spec['name'] for spec in ap_option_specs()})
+        self.assertFalse({'fake_item_traps', 'fake_item_trap_count'} & {spec['name'] for spec in ap_option_specs()})
         self.assertEqual(full_options({})[0]['fake_item_traps'], 'none')
+        with self.assertRaisesRegex(ValueError, 'not supported in Archipelago'):
+            full_options({'fake_item_traps': 'custom', 'fake_item_trap_count': 2})
 
     def test_texts(self):
         from oot_rando.patching.fake_traps import trap_texts
