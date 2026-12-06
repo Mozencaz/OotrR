@@ -59,7 +59,7 @@ SETTING_GROUPS = (
     ("Shuffled locations", "Where items can be found.",
      ["shuffle_chests", "chest_matching", "tokensanity", "shuffle_freestanding_items", "shuffle_npc_gifts",
       "shuffle_quest_rewards", "shuffle_boss_rewards", "shuffle_great_fairies", "shuffle_song_items",
-      "shopsanity", "shuffle_scrubs"]),
+      "shopsanity", "random_shop_prices", "shuffle_scrubs"]),
     ("Pots, crates and scenery", "The first item of each source is shuffled, then the vanilla loot.",
      ["shuffle_pots", "shuffle_crates", "shuffle_beehives", "shuffle_bushes", "shuffle_rocks", "shuffle_trees"]),
     ("Dungeon contents", "",

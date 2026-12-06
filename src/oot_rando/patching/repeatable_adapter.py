@@ -31,8 +31,9 @@ import uuid
 
 from oot_rando.formats import byml_codec
 from oot_rando.formats.inspect_resources import sarc
-from oot_rando.game.item_forms import (WORLD_CANONICAL, DROP_PREFIX, SHOP_PREFIX, build_pack, canonical_of,
-                        is_derived, add_rsdb_rows, resolve_components, underwater_actor, copy_ref, pack_path)
+from oot_rando.game.item_forms import (WORLD_CANONICAL, DROP_PREFIX, SHOP_PREFIX, SHOP_PRICE, build_pack,
+                        canonical_of, is_derived, add_rsdb_rows, resolve_components, shop_price_for_shelf,
+                        underwater_actor, copy_ref, pack_path)
 from oot_rando.patching.soul_adapter import FLAG_PREFIX as SOUL_FLAG_PREFIX, murmur3
 
 REPEATABLE = frozenset(('pots', 'bushes', 'rocks', 'crates', 'beehives', 'trees'))
@@ -568,7 +569,7 @@ def instrument_drop_ai(raw, flag, filename, event_raw, mark_on_spawn=None, resto
     return binary
 
 
-def prepare_repeatables(plan, maps):
+def prepare_repeatables(plan, maps, *, shop_price_seed=None):
     """Give repeatable rewards and the shuffled letter their own saved checks.
 
     Must run BEFORE the normal placement map patches are composed. Original
@@ -613,6 +614,8 @@ def prepare_repeatables(plan, maps):
                   'original_reward_actor': previous, 'flag': flag, 'flag_hash': murmur3(flag),
                   'event_filename': 'RandoOnce_' + key + '.event.root', 'variants': variants}
         if shop:
+            if shop_price_seed is not None:
+                record['price'] = shop_price_for_shelf(shop_price_seed, placement['id'])
             record['shelves'] = [{'resource': patch['resource'], 'index': patch['path'][1], 'shelf': placement['before'],
                                   'board_hash': int.from_bytes(hashlib.sha256(
                                       f"{placement['id']}/sold-out/{patch['resource']}/{patch['path'][1]}".encode()).digest()[:8],
@@ -700,7 +703,10 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None):
             progress(f'Building first-collection actors: {index + 1}/{len(records)}')
         if record.get('kind') == 'shop':
             standard = record['original_reward_actor']
-            raw, template = build_pack(standard, read_pack, byml_codec)
+            price = record.get('price')
+            raw, template = build_pack(standard, read_pack, byml_codec,
+                                       shop_price=SHOP_PRICE if price is None else price,
+                                       price_actor=None if price is None else record['actor'])
             files = sarc(raw)
             document = byml_codec.load(files.pop(f'Actor/{standard}.engine__actor__ActorParam.bgyml'))
             if SHOP_AI_MEMBER not in files:
@@ -715,7 +721,7 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None):
             document['root']['Components']['AIInfoRef'] = '?' + ai_info
             files[f'Actor/{record["actor"]}.engine__actor__ActorParam.bgyml'] = byml_codec.dump(document)
             new['Pack/Actor/' + record['actor'] + '.pack.zs'] = (byml_codec.build_sarc(files), template)
-            _alias_rows(tables, standard, record['actor'])
+            _alias_rows(tables, standard, record['actor'], shop_price=price)
             continue
         if event is None:
             global_ai = sarc(read_raw(EVENT_PACK))
@@ -779,7 +785,7 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None):
     return new
 
 
-def _alias_rows(tables, standard, actor):
+def _alias_rows(tables, standard, actor, *, shop_price=None):
     """RSDB rows of ``actor``: those of the derived reward ``standard``, renamed."""
     # Reuse the existing derived-row builder under a temporary name, then
     # rename only those freshly appended rows. Their reward metadata stays.
@@ -799,6 +805,9 @@ def _alias_rows(tables, standard, actor):
         for rows in tables.values():
             row = next(row for row in rows if row['__RowId'] == standard)
             row['__RowId'] = actor
+    if shop_price is not None:
+        row = next(row for row in tables['PouchActorInfo'] if row['__RowId'] == actor)
+        row['BuyingPrice'] = shop_price
     for rows in tables.values():
         rows.sort(key=lambda row: row['__RowId'])
 
