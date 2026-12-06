@@ -4,7 +4,7 @@ from pathlib import PurePosixPath
 from oot_rando.formats.inspect_resources import Byml, sarc
 from oot_rando.game.remake_world import ACTOR_ITEMS, PROGRESSIVE, ZONE_LABELS
 from oot_rando.catalog.hashing import murmur3
-from oot_rando.catalog.keys import APPLIED_PREFIX, BOSS_KEY_DUNGEONS, RING_DUNGEONS, TRACKED_BOSS_KEYS
+from oot_rando.catalog.keys import APPLIED_PREFIX, GANON_CASTLE, RING_DUNGEONS, TRACKED_BOSS_KEYS
 from oot_rando.catalog.souls import soul_actor, soul_item, soul_label
 from oot_rando.game.item_forms import resolve_components, pack_path
 from oot_rando.formats import byml_codec
@@ -261,7 +261,9 @@ def key_tracking(options, saved_keys):
         if folder in TRACKED_BOSS_KEYS:
             boss = murmur3(base + 'IsGetBossKey')
             if boss in saved_keys.get('Bool', set()):
-                row['boss'] = {'hash': str(boss), 'all': removed_boss and folder in BOSS_KEY_DUNGEONS}
+                start_with_boss_key = (options.get('shuffle_ganon_bosskey') == 'remove' if folder == GANON_CASTLE
+                                       else removed_boss)
+                row['boss'] = {'hash': str(boss), 'all': start_with_boss_key}
         if row['small'] or row['boss']:
             rows.append(row)
     return rows
