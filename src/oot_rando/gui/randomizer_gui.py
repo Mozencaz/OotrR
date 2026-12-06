@@ -130,10 +130,6 @@ OPTION_TIPS = {
     'spiritual_stones': 'The stones Zelda\'s escape asks for to give the Ocarina of Time and the Song of Time. '
                         'Require all: Kokiri Emerald, Goron Ruby and Zora Sapphire. Vanilla: Goron Ruby and '
                         'Zora Sapphire only. Door of Time requirements are separate.',
-    'zora_fountain': 'Ruto\'s Letter required: King Zora blocks the way to Zora\'s Fountain until he reads the '
-                     'letter, as in the vanilla game. Always moved: he stands aside from the start and stays '
-                     'there; the letter can no longer be delivered, so it never becomes a bottle. '
-                     'To be confirmed in game.',
     'gerudo_fortress': 'Four carpenters: free the four carpenters to get the Gerudo Membership Card, as in the '
                        'vanilla game. One carpenter: the first one freed, in any cell, ends the fortress and '
                        'gives the rescue reward, frees the remaining carpenters and opens all cells (the keys of '

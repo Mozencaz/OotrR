@@ -226,6 +226,17 @@ the shuffled reward. Logic requires child Link at night, with no Zelda's Letter
 or Kakariko gate requirement. Existing seeds need regeneration to include this
 patch. **Not validated in game.**
 
+## Zora's Fountain (King Zora option)
+
+**Open for adult only** allows adult Link to use the native passage without
+Ruto's Letter. The frozen and unfrozen adult versions of Zora's Domain place
+King Zora beside the path with no letter-dependent wall, and use the native
+fountain entrance. As child Link, the passage still needs the letter, which
+becomes a bottle after delivery. This mode changes which routes the solver
+uses, not the native maps, the letter sequence, or quest defaults. **Ruto's
+Letter required by logic** preserves the conservative default; **Always moved**
+retains the existing opening patch for both ages.
+
 ## King Zora's gift after Morpha (`story_fixes.py`)
 
 Defeating Morpha before meeting frozen King Zora removes his red ice and releases
