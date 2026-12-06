@@ -156,15 +156,16 @@ OPTIONS = [
            experimental=('adult',)),
     # ------------------------------------------------------------------- Goal
     Option('bridge', 'Goal', 'Rainbow Bridge',
-           (('vanilla', 'Shadow and Spirit medallions (vanilla)', OK), ('open', 'Open', NO_ADAPTER),
-            ('stones', 'Stones', NO_ADAPTER), ('medallions', 'All medallions', OK),
-            ('dungeons', 'All medallions and stones', OK), ('tokens', 'Skulltulas', NO_ADAPTER),
+           (('vanilla', 'Shadow and Spirit medallions (vanilla)', OK),
+            ('medallions', 'All medallions', OK),
+            ('dungeons', 'All medallions and stones', OK), ('open', 'No reward required', OK),
+            ('stones', 'Stones', NO_ADAPTER), ('tokens', 'Skulltulas', NO_ADAPTER),
             ('hearts', 'Hearts', NO_ADAPTER)), 'vanilla',
-           'What raises the bridge to Ganon\'s Castle. Vanilla: the Shadow and Spirit Medallions (Zelda\'s '
+           'No reward required: the bridge scene can play without rewards. Vanilla: the Shadow and Spirit Medallions (Zelda\'s '
            'revelation no longer needed). All medallions: the six medallions, Light included. All medallions '
            'and stones: the six medallions and the three Spiritual Stones; Zelda\'s revelation does not raise '
            'the bridge. The logic requires the same rewards. To be confirmed in game.',
-           experimental=('medallions', 'dungeons')),
+           experimental=('medallions', 'dungeons', 'open')),
     Option('ganon_trials', 'Goal', 'Ganon\'s Castle trials',
            (('set', 'Set number', OK), ('skip', 'Skip', OK), ('random', 'Random number', OK)), 'set',
            'Skip: every trial starts completed and the tower barrier is gone from the start. Set number: '

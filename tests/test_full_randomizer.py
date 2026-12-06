@@ -30,7 +30,7 @@ class Units(unittest.TestCase):
     def test_options_refuse_unsupported(self):
         values = rando_options.defaults()
         rando_options.validate(values, supported_only=True)
-        for name, value in (('bridge', 'open'), ('shuffle_smallkeys', 'keysanity'),
+        for name, value in (('bridge', 'tokens'), ('shuffle_smallkeys', 'keysanity'),
                             ('shuffle_smallkeys', 'dungeon')):
             with self.assertRaises(ValueError):
                 rando_options.validate(dict(values, **{name: value}), supported_only=True)
@@ -48,7 +48,8 @@ class Units(unittest.TestCase):
             'Ocarina of Time:\n  shopsanity: off\n  bridge: {open: 50}\n  foo: 1\n')
         self.assertEqual(imported['shopsanity'], 'off')
         self.assertEqual(imported['bridge'], 'open')
-        self.assertTrue(any('bridge' in m for m in ignored) and any('foo' in m for m in ignored))
+        self.assertFalse(any('bridge' in m for m in ignored))
+        self.assertTrue(any('foo' in m for m in ignored))
 
     def test_settings_identity_unchanged_without_full(self):
         settings = Settings('seed')

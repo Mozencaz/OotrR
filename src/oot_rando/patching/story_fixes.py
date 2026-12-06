@@ -1469,6 +1469,8 @@ def _bridge_program(bridge):
     if bridge == 'vanilla':
         medals = [[0, murmur3(name)] for name in BRIDGE_MEDALS] + [[3]]
         return [[10, murmur3(BRIDGE_VANILLA)], *medals, [0, murmur3(BRIDGE_PLAYED)], [5], [3], [4]]
+    if bridge == 'open':
+        return [[0, murmur3(BRIDGE_PLAYED)], [5]]
     if bridge not in BRIDGE_REWARDS:
         raise ValueError('No game adapter for the rainbow bridge requirement: ' + str(bridge))
     names = BRIDGE_REWARDS[bridge]
