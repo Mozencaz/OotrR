@@ -144,32 +144,27 @@ def sanitize_folder_name(raw_name: str) -> str:
 def clean_subprocess_env() -> Dict[str, str]:
     """Return a sanitized environment safe for spawning external system executables.
 
-    Delegates to ``oot_rando.native_dialogs._clean_native_env()`` so PyInstaller,
-    AppImage, and embedded-Qt overrides (``LD_LIBRARY_PATH``, ``QT_QPA_PLATFORM``,
-    ``QT_ENABLE_HIGHDPI_SCALING``, etc.) never leak into ``longshot``, ``xdg-open``,
-    ``7z``, ``unrar``, or ``bsdtar``.
+    Strips PyInstaller, AppImage, and embedded-Qt overrides (``LD_LIBRARY_PATH``,
+    ``QT_QPA_PLATFORM``, ``QT_ENABLE_HIGHDPI_SCALING``, etc.) so they never leak into
+    ``longshot``, ``xdg-open``, ``7z``, ``unrar``, or ``bsdtar``.
     """
-    try:
-        from oot_rando.native_dialogs import _clean_native_env
-        return _clean_native_env()
-    except Exception:
-        env = os.environ.copy()
-        orig_ld = env.get("LD_LIBRARY_PATH_ORIG")
-        if orig_ld is not None:
-            env["LD_LIBRARY_PATH"] = orig_ld
-        elif getattr(sys, "frozen", False):
-            env.pop("LD_LIBRARY_PATH", None)
-        for var in (
-            "QT_QPA_PLATFORM",
-            "QT_ENABLE_HIGHDPI_SCALING",
-            "QT_PLUGIN_PATH",
-            "QML2_IMPORT_PATH",
-            "QML_IMPORT_PATH",
-            "PYTHONHOME",
-            "PYTHONPATH",
-        ):
-            env.pop(var, None)
-        return env
+    env = os.environ.copy()
+    orig_ld = env.get("LD_LIBRARY_PATH_ORIG")
+    if orig_ld is not None:
+        env["LD_LIBRARY_PATH"] = orig_ld
+    elif getattr(sys, "frozen", False):
+        env.pop("LD_LIBRARY_PATH", None)
+    for var in (
+        "QT_QPA_PLATFORM",
+        "QT_ENABLE_HIGHDPI_SCALING",
+        "QT_PLUGIN_PATH",
+        "QML2_IMPORT_PATH",
+        "QML_IMPORT_PATH",
+        "PYTHONHOME",
+        "PYTHONPATH",
+    ):
+        env.pop(var, None)
+    return env
 
 
 _STARTUP_MIGRATION_NOTICES: List[str] = []

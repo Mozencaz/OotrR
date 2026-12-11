@@ -1194,7 +1194,11 @@ def _turbo_run_linux(self):
             x = front and (hub.pad_held(self.binds["pad_x"]) or hub.key_held(self.binds["key_x"]))
             y = front and (hub.pad_held(self.binds["pad_y"]) or hub.key_held(self.binds["key_y"]))
 
-            event = self.gate.open(now) if a or skip.needs_event(x, now) else False
+            event = (
+                self.gate.open(now, force=skip.ready_to_send(now))
+                if a or skip.needs_event(x, now, y=y)
+                else False
+            )
             want_a = turbo.step(a, stick, now, event, enabled=self.enabled)
             want_plus = bool(self._linux_plus_ev) and skip.step(x, a or y, event, now, y=y)
 
