@@ -15,10 +15,7 @@ from oot_rando.patching import gossip_hints
 from oot_rando.randomizer import settings_string
 from oot_rando.randomizer.randomizer_core import Settings, settings_identity
 
-NUP_PATH = os.environ.get(
-    "OOT_NUP",
-    "/run/media/araragi/Storage 2/goodzeldanup/The Legend of Zelda Ocarina of Time [0400486024DEC000][v131072].nup",
-)
+NUP_PATH = os.environ.get("OOT_NUP", "")
 
 
 class GossipHintsTests(unittest.TestCase):

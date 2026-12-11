@@ -40,7 +40,7 @@ fi
     packaging/chaos_tester.spec
 
 chmod +x "$ROOT/dist/OoTR-Chaos-Studio-linux/OoTR-Chaos-Studio"
-if [[ -d "/run/media/araragi/Storage 2/ImpShot/tools/chaos-studio" ]]; then
-    cp -f "$ROOT/dist/OoTR-Chaos-Studio-linux/OoTR-Chaos-Studio" "/run/media/araragi/Storage 2/ImpShot/tools/chaos-studio/OoTR-Chaos-Studio"
+if [[ -n "${CHAOS_STUDIO_OUT_DIR:-}" && -d "$CHAOS_STUDIO_OUT_DIR" ]]; then
+    cp -f "$ROOT/dist/OoTR-Chaos-Studio-linux/OoTR-Chaos-Studio" "$CHAOS_STUDIO_OUT_DIR/OoTR-Chaos-Studio"
 fi
 echo "Built standalone Linux binary: $ROOT/dist/OoTR-Chaos-Studio-linux/OoTR-Chaos-Studio"

@@ -278,6 +278,14 @@ class SkipTests(unittest.TestCase):
         self.assertEqual(plus, 0)
         self.assertIn('event ended before Plus', describe_skip(skip.finished[-1]))
 
+    def test_linux_loop_forces_fresh_event_gate_and_passes_y_edge(self):
+        import inspect
+        from oot_rando.tracker import turbo_a
+
+        src = inspect.getsource(turbo_a._turbo_run_linux)
+        self.assertIn('force=skip.ready_to_send(now)', src)
+        self.assertIn('skip.needs_event(x, now, y=y)', src)
+
 
 class EventGateTests(unittest.TestCase):
     def test_cached(self):

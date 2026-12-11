@@ -940,9 +940,10 @@ class ForgingTrackerUiBridgeAcceptanceTests(unittest.TestCase):
         import types
         from unittest.mock import patch
 
-        impshot_bridge_dir = Path('/run/media/araragi/Storage 2/ImpShot-Launcher/bridge')
-        if not impshot_bridge_dir.is_dir():
-            self.skipTest('ImpShot-Launcher bridge directory not present')
+        bridge_env = os.environ.get('IMPSHOT_BRIDGE_DIR', '')
+        impshot_bridge_dir = Path(bridge_env) if bridge_env else Path()
+        if not bridge_env or not impshot_bridge_dir.is_dir():
+            self.skipTest('IMPSHOT_BRIDGE_DIR not set or directory not present')
 
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QFrame, QLabel

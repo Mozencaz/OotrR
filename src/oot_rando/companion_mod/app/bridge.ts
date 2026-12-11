@@ -1370,7 +1370,11 @@ export function startBridge(): void {
             showNothingToast(seedActors, present);
           } else if (isRupeeActor(canonical) && isWalletFull()) {
             const recentBase = lastBaseGrantByActor.get("Obj_Rupee_Green");
-            if (!recentBase || present - recentBase.atMs > BUNDLE_DEDUPE_WINDOW_MS) {
+            const recentRealRupee = lastRealMinorGrantAtMs.get("rupee");
+            if (
+              (!recentBase || present - recentBase.atMs > BUNDLE_DEDUPE_WINDOW_MS) &&
+              (!recentRealRupee || present - recentRealRupee > 1000)
+            ) {
               showWalletFullRupeeToast(mapped.actor, canonical, seedActors);
             }
           } else if (canonical.startsWith("Item_Trap_")) {
@@ -1395,7 +1399,11 @@ export function startBridge(): void {
           } else {
             const blocked = minorPickupBlockedReason(canonical);
             if (blocked !== null) {
-              showBlockedMinorPickupToast(mapped.actor, canonical, blocked, seedActors, present);
+              const minorGroup = resolveCoalesceGroup(canonical);
+              const recentRealMinor = minorGroup ? lastRealMinorGrantAtMs.get(minorGroup.family) : undefined;
+              if (!recentRealMinor || present - recentRealMinor > 1000) {
+                showBlockedMinorPickupToast(mapped.actor, canonical, blocked, seedActors, present);
+              }
             }
           }
         }
