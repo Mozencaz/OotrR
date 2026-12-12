@@ -889,6 +889,10 @@ def verify(nup_path, seed_dir):
         if not story_fixes.door_song_condition_applied(out(GAMEDATA), requirement):
             raise ValueError('Unexpected Door of Time ocarina condition in the game data.')
         report['story_fixes'] = report.get('story_fixes', 0) + 1
+    if (manifest.get('skips', {}).get('story_fixes') or {}).get('bug_drop_condition') is not None:
+        if not story_fixes.bug_drop_expression_applied(out(GAMEDATA)):
+            raise ValueError('Unexpected wild bug drop unlock condition in the game data.')
+        report['story_fixes'] = report.get('story_fixes', 0) + 1
     if (manifest.get('skips', {}).get('story_fixes') or {}).get('scene_conditions') is not None:
         from oot_rando.logic import rando_options
         bridge = rando_options.drawn_bridge(drawn)
