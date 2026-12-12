@@ -125,6 +125,12 @@ MINIGAME_TALKS = {
     'MiniGame_HorseRace': ('Hylian', frozenset(('Ready_Npc_Hylia_Malon_Adult_Talk',))),
     'MiniGame_DampeRace': ('Hylian', frozenset(('Ready_Npc_Hylia_Dampe_002_Talk', 'RetryCheck_Npc_Hylia_Dampe_002_Talk'))),
     'MiniGame_Diving': ('Zora', frozenset(('Ready_Npc_Zora_001_Talk',))),
+    'Minigame_FindOutCucco': ('Hylian', frozenset(('Ready_Npc_Hylia_Talon_Child_Talk',))),
+    'Minigame_CatchCucco': ('Hylian', frozenset((
+        'Ready_Npc_Hylia_049_Cage_Talk', 'Ready_Npc_Hylia_049_Complete_Talk',
+        'Captured_Npc_Hylia_049_Cage_Talk', 'Captured_Npc_Hylia_049_Child_Talk',
+    ))),
+    'Minigame_HorsebackArchery': ('Gerudo', frozenset(('Ready_Npc_Gerudo_008_Talk',))),
 }
 HYLIAN_MINIGAME_TALKS = {stem: eps for stem, (tribe, eps) in MINIGAME_TALKS.items() if tribe == 'Hylian'}
 
@@ -135,6 +141,10 @@ LANGUAGE_EVENT_GATES = {
     'Epona': 'Hylian',
     'Links Cow': 'Hylian',
     'Showed Mido Sword & Shield': 'Kokiri',
+    'Market Potion Shop Bottle': 'Hylian',
+    'Graveyard Dampe Race Chests': 'Hylian',
+    'Graveyard Dampe 3rd Race Chest Reach': 'Hylian',
+    'Graveyard Dampe 4th Race Chest Reach': 'Hylian',
 }
 LANGUAGE_EXIT_GATES = {
     ('Gerudo Fortress', 'Gerudo Training Ground Lobby'): 'Gerudo',
@@ -175,6 +185,9 @@ NPC_LOCATION_GATES = {
     'Graveyard Dampe Gravedigging Tour': ('Dampe', 'Hylian', 'Graveyard'),
     'Graveyard Dampe Race Hookshot Chest': ('Dampe', 'Hylian', 'Graveyard'),
     'Graveyard Dampe Race Freestanding PoH': ('Dampe', 'Hylian', 'Graveyard'),
+    'Graveyard Dampe Race Chests': ('Dampe', 'Hylian', 'Graveyard'),
+    'Graveyard Dampe 3rd Race Chest Reach': ('Dampe', 'Hylian', 'Graveyard'),
+    'Graveyard Dampe 4th Race Chest Reach': ('Dampe', 'Hylian', 'Graveyard'),
     'Kak Anju as Child': ('Anju', 'Hylian', 'KakarikoVillage'),
     'Kak Anju as Adult': ('Anju', 'Hylian', 'KakarikoVillage'),
     'Market 10 Big Poes': ('PoeCollector', 'Hylian', 'Market'),

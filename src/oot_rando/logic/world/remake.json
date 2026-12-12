@@ -990,7 +990,7 @@
     "why": "Remake chest in Dodongo's Cavern Upper Lizalfos room."
    },
    "DC Upper Lizalfos Chest Reach": {
-    "rule": "is_adult or Sticks or Slingshot or Bombs or Kokiri_Sword",
+    "rule": "has_adult_sword or can_use(Sticks) or can_use(Slingshot) or Bombs or can_use(Kokiri_Sword)",
     "why": "OOTRR 0.9.1 logic for this chest (their 'Dodongos Cavern Upper Lizalfos Chest', region Dodongos Cavern Upper Lizalfos: is_adult or Sticks or Slingshot or Bombs or Kokiri_Sword). It was filler only (no reliable AP match); Ryan 11/12."
    }
   },
@@ -1192,7 +1192,7 @@
     "why": "Scarecrow audit (03/12): the remake's SpT GS Big Statue Scarecrow was matched to every Skulltula of the temple and asked for no song; Pierre's song is required (not checked in game)."
    },
    "SpT Child Sun Block Room Chest Reach": {
-    "rule": "is_child and Sticks and (logic_spirit_sun_chest_no_rupees or (Small_Key_Spirit_Temple, 2) or Bombs) and (Small_Key_Spirit_Temple, 4) or (is_adult and (has_fire_source or (logic_spirit_sun_chest_bow and ((Small_Key_Spirit_Temple, 2) or Bombs) and Bow)) and (Small_Key_Spirit_Temple, 2)) or ((can_use(Dins_Fire) or ((Magic_Meter and Fire_Arrows or (logic_spirit_sun_chest_bow and ((Small_Key_Spirit_Temple, 2) or Bombs))) and Bow and Sticks and (logic_spirit_sun_chest_no_rupees or (Small_Key_Spirit_Temple, 2) or Bombs))) and Bombs)",
+    "rule": "is_child and Sticks and (logic_spirit_sun_chest_no_rupees or (Small_Key_Spirit_Temple, 2) or Bombs) and (Small_Key_Spirit_Temple, 5) or (is_adult and (has_fire_source or (logic_spirit_sun_chest_bow and ((Small_Key_Spirit_Temple, 2) or Bombs) and Bow)) and (Small_Key_Spirit_Temple, 3)) or ((can_use(Dins_Fire) or ((Magic_Meter and Fire_Arrows or (logic_spirit_sun_chest_bow and ((Small_Key_Spirit_Temple, 2) or Bombs))) and Bow and Sticks and (logic_spirit_sun_chest_no_rupees or (Small_Key_Spirit_Temple, 2) or Bombs))) and Bombs)",
     "why": "OOTRR 0.9.1 logic for this chest (their 'Spirit Temple Sun Block Room Chest', region Spirit Temple Central Chamber: (is_child and Sticks and (logic_spirit_sun_chest_no_rupees or (Silver_Rupee_Spirit_Temple_Sun_Block, 5)) and spirit_keys(5)) or (is_adult and (has_fire_source or (logic_spirit_sun_chest_bow and (Silver_Rupee_Spirit_Temple_Sun_Block, 5) and Bow)) and (spirit_keys(3))) or ((can_use(Dins_Fire) or (((Magic_Meter and Fire_Arrows) or (logic_spirit_sun_chest_bow and (Silver_Rupee_Spirit_Temple_Sun_Block, 5))) and Bow and Sticks and (logic_spirit_sun_chest_no_rupees or (Silver_Rupee_Spirit_Temple_Sun_Block, 5)))) and (Bombs or (spirit_keys(2) and free_bombchu_drops)))). It was filler only (no reliable AP match); Ryan 11/12. Translated to our regions and items."
    }
   },
@@ -1282,7 +1282,7 @@
   },
   "Forest Temple Central Area": {
    "FoT First Stalfos Chest Reach": {
-    "rule": "is_adult or Kokiri_Sword",
+    "rule": "has_adult_sword or can_use(Kokiri_Sword)",
     "why": "OOTRR 0.9.1 logic for this chest (their 'Forest Temple First Stalfos Chest', region Forest Temple Central Area: is_adult or Kokiri_Sword). It was filler only (no reliable AP match); Ryan 11/12."
    }
   },
@@ -1322,7 +1322,7 @@
     "why": "OOTRR 0.9.1 logic for this chest (their 'Gerudo Training Ground Maze Path Third Chest', region Gerudo Training Ground Lobby: (Small_Key_Gerudo_Training_Ground, 7)). It was filler only (no reliable AP match); Ryan 11/12."
    },
    "GTG Stalfos Chest Reach": {
-    "rule": "is_adult or Kokiri_Sword",
+    "rule": "has_adult_sword or can_use(Kokiri_Sword)",
     "why": "OOTRR 0.9.1 logic for this chest (their 'Gerudo Training Ground Stalfos Chest', region Gerudo Training Ground Lobby: is_adult or Kokiri_Sword). It was filler only (no reliable AP match); Ryan 11/12."
    },
    "GTG Toilet Chest Reach": {
@@ -1334,7 +1334,7 @@
     "why": "OOTRR 0.9.1 logic for this chest (their 'Gerudo Training Ground Hidden Ceiling Chest', region Gerudo Training Ground Lobby: (Small_Key_Gerudo_Training_Ground, 3) and (logic_lens_gtg or can_use(Lens_of_Truth))). It was filler only (no reliable AP match); Ryan 11/12."
    },
    "GTG Beamos Chest Reach": {
-    "rule": "can_blast_or_smash and (is_adult or Kokiri_Sword)",
+    "rule": "can_blast_or_smash and (has_adult_sword or can_use(Kokiri_Sword))",
     "why": "OOTRR 0.9.1 logic for this chest (their 'Gerudo Training Ground Beamos Chest', region Gerudo Training Ground Lobby: can_blast_or_smash and (is_adult or Kokiri_Sword)). It was filler only (no reliable AP match); Ryan 11/12."
    },
    "GTG Maze Path Second Chest Reach": {
@@ -1414,7 +1414,7 @@
   },
   "Ganons Castle Forest Trial": {
    "Ganons Castle Forest Chest Reach": {
-    "rule": "is_adult or Slingshot or Sticks or Kokiri_Sword or can_use(Dins_Fire)",
+    "rule": "has_adult_sword or can_use(Slingshot) or can_use(Sticks) or can_use(Kokiri_Sword) or can_use(Dins_Fire)",
     "why": "OOTRR 0.9.1 logic for this chest (their 'Ganons Castle Forest Trial Chest', region Ganons Castle Forest Trial: is_adult or Slingshot or Sticks or Kokiri_Sword or can_use(Dins_Fire)). It was filler only (no reliable AP match); Ryan 11/12."
    }
   },
@@ -1454,7 +1454,7 @@
   },
   "KF Storms Grotto": {
    "KF Storms Grotto Chest Reach": {
-    "rule": "is_adult or Kokiri_Sword or Sticks or Slingshot or Boomerang or can_use(Dins_Fire) or (Nuts and Bombs) or can_use(Megaton_Hammer)",
+    "rule": "has_adult_sword or can_use(Kokiri_Sword) or can_use(Sticks) or can_use(Slingshot) or can_use(Boomerang) or can_use(Dins_Fire) or (Nuts and Bombs) or can_use(Megaton_Hammer)",
     "why": "OOTRR 0.9.1 logic for this chest (their 'KF Storms Grotto Chest', region KF Storms Grotto: can_kill_scrub). It was filler only (no reliable AP match); Ryan 11/12. Translated to our regions and items."
    }
   },
@@ -1540,7 +1540,7 @@
   },
   "Child Spirit Temple Climb": {
    "SpT Child Lizalfos Room Chest Reach": {
-    "rule": "is_child and has_projectile(child) and (Small_Key_Spirit_Temple, 4) or (is_adult and has_projectile(adult) and (Small_Key_Spirit_Temple, 2)) or has_projectile(both)",
+    "rule": "is_child and has_projectile(child) and (Small_Key_Spirit_Temple, 5) or (is_adult and has_projectile(adult) and (Small_Key_Spirit_Temple, 3)) or has_projectile(both)",
     "why": "OOTRR 0.9.1 logic for this chest (their 'Spirit Temple Child Climb North Chest', region Child Spirit Temple Climb: (is_child and has_projectile(child) and spirit_keys(5)) or (is_adult and has_projectile(adult) and (spirit_keys(3) or (spirit_keys(2) and free_bombchu_drops))) or has_projectile(both)). It was filler only (no reliable AP match); Ryan 11/12. Translated to our regions and items."
    }
   },
@@ -1552,11 +1552,11 @@
   },
   "Spirit Temple Lobby": {
    "SpT Child Bridge Chest Reach": {
-    "rule": "is_child and (Boomerang or (is_child and Boomerang))",
+    "rule": "is_child and can_child_attack and can_use(Boomerang)",
     "why": "OOTRR 0.9.1 logic for this chest (their 'Spirit Temple Child Bridge Chest', region Child Spirit Temple Beyond Metal Bridges: True). It was filler only (no reliable AP match); Ryan 11/12. Translated to our regions and items."
    },
    "SpT Child Early Torches Chest Reach": {
-    "rule": "is_child and (Boomerang or (is_child and Boomerang)) and (Sticks or can_use(Dins_Fire))",
+    "rule": "is_child and can_child_attack and can_use(Boomerang) and (can_use(Sticks) or can_use(Dins_Fire))",
     "why": "OOTRR 0.9.1 logic for this chest (their 'Spirit Temple Child Early Torches Chest', region Child Spirit Temple Beyond Metal Bridges: Sticks or can_use(Dins_Fire)). It was filler only (no reliable AP match); Ryan 11/12. Translated to our regions and items."
    }
   },

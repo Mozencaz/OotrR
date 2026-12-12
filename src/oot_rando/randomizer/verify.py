@@ -707,9 +707,10 @@ def verify(nup_path, seed_dir):
                 p for p in manifest['files'] if p.startswith('Pack/Actor/')}):
             if ammo_refills.patch_pack(out(path), pack_path=path)[1]:
                 raise ValueError('Ammo refill / Stick-Nut bag patch incomplete: ' + path)
-        if ammo_refills.GLOBAL_AI_PACK in manifest['files']:
-            if ammo_refills.patch_global_ai_pack(out(ammo_refills.GLOBAL_AI_PACK))[1]:
-                raise ValueError('Global PouchContent Stick/Nut expansion AI patch incomplete.')
+        if ammo_refills.GLOBAL_AI_PACK not in manifest['files']:
+            raise ValueError('Missing global PouchContent Stick/Nut expansion AI patch.')
+        if ammo_refills.patch_global_ai_pack(out(ammo_refills.GLOBAL_AI_PACK))[1]:
+            raise ValueError('Global PouchContent Stick/Nut expansion AI patch incomplete.')
         if ammo_refills.POUCH_SYSTEM_PACK not in manifest['files']:
             raise ValueError('Missing PouchSystemActor OneShotSettingBagOnFirstGet patch.')
         if ammo_refills.patch_pouch_system_pack(out(ammo_refills.POUCH_SYSTEM_PACK))[1]:
