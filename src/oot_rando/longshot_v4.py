@@ -1455,6 +1455,17 @@ def _companion_tree_digest(root_dir: Path, exclude_rels: Sequence[str] = ()) -> 
     return h.hexdigest()
 
 
+_DESTRUCTION_OR_DEATH_SOURCES = frozenset({
+    "pots", "pot", "crates", "crate", "bushes", "bush", "rocks", "rock",
+    "beehives", "beehive", "trees", "tree", "signs", "sign",
+    "skulltula", "skulltulas", "enemies", "enemy",
+})
+_DESTRUCTION_OR_DEATH_ID_TOKENS = (
+    "#pots#", "#crates#", "#bushes#", "#rocks#",
+    "#beehives#", "#trees#", "#signs#", "#gs#", "#enemy#",
+)
+
+
 def build_seed_actors_map(seed_dir: Path | str) -> Dict[str, Dict[str, str]]:
     """Extract derived/hashed actor lookup ``{actor: {actor, label}}`` for companion HUD toasts."""
     sdir = Path(seed_dir)
@@ -1471,9 +1482,12 @@ def build_seed_actors_map(seed_dir: Path | str) -> Dict[str, Dict[str, str]]:
                     continue
                 reward = str(row.get("reward_actor") or actor).strip()
                 label = str(row.get("item") or row.get("ap_item") or "").strip()
+                source = str(row.get("source") or "").strip().lower()
                 entry: Dict[str, str] = {"actor": reward}
                 if label:
                     entry["label"] = label
+                if source:
+                    entry["source"] = source
                 if (
                     actor != reward
                     or actor.startswith(("Obj_RandoOnce_", "Shop_RandoOnce_", "Item_AP_"))
@@ -1482,11 +1496,18 @@ def build_seed_actors_map(seed_dir: Path | str) -> Dict[str, Dict[str, str]]:
                     out[actor] = entry
                     if reward.startswith("Item_AP_") and reward not in out and label:
                         out[reward] = {"actor": reward, "label": label}
-                # Also index map-object placements (chests, freestanding pickups, Gold Skulltulas)
-                # by their 64-bit placement hash (both decimal and hex) so Longshot's items.checked
-                # can toast Ice Traps, full-wallet rupees, no-bag items, souls, and forging parts.
+                # ONLY index direct-interaction / touch map placements (chests, freestanding pickups,
+                # boss hearts) by their 64-bit placement hash — NEVER container-break or enemy-death
+                # sources (pots, crates, bushes, rocks, beehives, trees, signs, Gold Skulltulas, enemies),
+                # which fire items.checked on actor destruction/death BEFORE Link walks over the drop!
                 row_id = str(row.get("id") or "").strip()
-                if "#" in row_id:
+                is_destruction_or_death = (
+                    actor.startswith(("Obj_RandoOnce_", "Shop_RandoOnce_"))
+                    or reward.endswith("_GS")
+                    or source in _DESTRUCTION_OR_DEATH_SOURCES
+                    or any(tok in row_id for tok in _DESTRUCTION_OR_DEATH_ID_TOKENS)
+                )
+                if not is_destruction_or_death and "#" in row_id:
                     tail = row_id.rsplit("#", 1)[-1]
                     if tail.isdigit():
                         dec_h = int(tail)

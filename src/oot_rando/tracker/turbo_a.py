@@ -184,11 +184,87 @@ def set_ini_lines(text, lines):
     return '\n'.join(out) + '\n'
 
 
+def _toml_bind_value(key, val):
+    """Keep integer pad_* bindings as TOML ints (never quoted strings) in Longshot 4.x settings.toml."""
+    s = str(val).strip()
+    if key.startswith('pad_') and (s.isdigit() or (s.startswith('-') and s[1:].isdigit())):
+        return int(s)
+    return s
+
+
+def _settings_toml_keyboard_mode(text):
+    """Return the normalized value of ``keyboard`` under ``["system/controls"]`` in settings.toml, or ''."""
+    in_controls = False
+    for raw_line in text.splitlines():
+        s = raw_line.strip()
+        if s.startswith('[') and s.endswith(']'):
+            inner = s[1:-1].strip().strip('"').strip("'")
+            in_controls = inner == 'system/controls'
+            continue
+        if in_controls and '=' in s and not s.startswith('#'):
+            k, _, v = s.partition('=')
+            if k.strip().strip('"').strip("'") == 'keyboard':
+                return v.split('#', 1)[0].strip().strip('"').strip("'").lower()
+    return ''
+
+
+def _settings_toml_keyboard_disabled(text):
+    """Return True when Longshot 4.x settings.toml explicitly disables keyboard input under ["system/controls"]."""
+    return _settings_toml_keyboard_mode(text) in ('off', 'false', '0', 'disabled', 'none')
+
+
+def _ensure_settings_toml_keyboard_on(text):
+    """Ensure ``["system/controls"] keyboard = "on"`` when keyboard is ``auto`` or omitted.
+
+    Longshot 4.x defaults to ``keyboard = "auto"``, which ignores ALL keyboard keys whenever
+    a controller is connected — silently killing Turbo A's virtual keyboard key while ``pad_a = -1``.
+    Explicit ``keyboard = "off"`` is respected by ``_settings_toml_keyboard_disabled`` (no remap).
+    """
+    mode = _settings_toml_keyboard_mode(text)
+    if mode == 'on' or mode in ('off', 'false', '0', 'disabled', 'none'):
+        return text
+    from oot_rando.longshot_v4 import update_settings_toml_values
+    return update_settings_toml_values(text, {'keyboard': 'on'}, table_name='system/controls')
+
+
+def _reconcile_player_binds_for_layout(text, player_lines):
+    """Prevent saved ``pad_a`` from colliding with ``pad_b`` after a layout preset switch, and strip sentinel ``key_a``."""
+    out = dict(player_lines)
+    # 1. Never keep a TurboA sentinel VK (0/9/8/7/F24) as the player's saved key_a
+    sentinel_vks = {VIRTUAL_A, 48, 57, 56, 55}
+    parsed_key = parse_binds(f"key_a={out.get('key_a', '69,0')}")['key_a']
+    if parsed_key[0] in sentinel_vks or (parsed_key[0] == 0 and parsed_key[1] in sentinel_vks):
+        out['key_a'] = f"{DEFAULTS['key_a'][0]},{DEFAULTS['key_a'][1]}"
+
+    # 2. On Longshot 4.x settings.toml, if pad_b equals our saved pad_a (e.g. after switching
+    #    layout_preset Nintendo <-> Xbox), flip pad_a to the other face button so A and B never collide.
+    if '[lines]' in text or '["' in text:
+        pad_b = None
+        for raw_line in text.splitlines():
+            s = raw_line.strip()
+            if '=' not in s or s.startswith('#'):
+                continue
+            k, _, v = s.partition('=')
+            if k.strip().strip('"').strip("'") == 'pad_b':
+                raw_v = v.split('#', 1)[0].strip().strip('"').strip("'")
+                if raw_v.isdigit():
+                    pad_b = int(raw_v)
+                    break
+        raw_a = str(out.get('pad_a', '')).strip()
+        if pad_b in (0, 1) and raw_a.isdigit() and int(raw_a) == pad_b:
+            out['pad_a'] = str(1 - pad_b)
+    return out
+
+
 def set_bind_lines_for_path(path, text, lines):
     """Update ``lines`` in either Longshot 4.0.0 ``settings/settings.toml`` (``[lines]``) or legacy ``.ini``."""
     from oot_rando.longshot_v4 import is_settings_toml_path, update_settings_toml_values
     if is_settings_toml_path(path):
-        return update_settings_toml_values(text, {k: str(v) for k, v in lines.items()}, table_name='lines')
+        return update_settings_toml_values(
+            text,
+            {k: _toml_bind_value(k, v) for k, v in lines.items()},
+            table_name='lines',
+        )
     return set_ini_lines(text, lines)
 
 
@@ -219,9 +295,15 @@ def remap_ini(text, saved=None):
         player = dict(saved) if saved else ini_a(DEFAULTS)
     else:
         player = ini_a(parse_binds(text))
+    player = _reconcile_player_binds_for_layout(text, player)
     if '[lines]' in text or '["' in text:
         from oot_rando.longshot_v4 import update_settings_toml_values
-        return update_settings_toml_values(text, TURBO_LINES, table_name='lines'), player
+        updated = _ensure_settings_toml_keyboard_on(text)
+        return update_settings_toml_values(
+            updated,
+            {k: _toml_bind_value(k, v) for k, v in TURBO_LINES.items()},
+            table_name='lines',
+        ), player
     return set_ini_lines(text, TURBO_LINES), player
 
 
@@ -797,7 +879,7 @@ def heal_remapped_ini(ini_path, state_path=None):
         return False
     if not is_any_remapped(text):
         return False
-    player = _load_saved_player_binds(state_path) or ini_a(DEFAULTS)
+    player = _reconcile_player_binds_for_layout(text, _load_saved_player_binds(state_path) or ini_a(DEFAULTS))
     try:
         _write_settings_atomic(p, set_bind_lines_for_path(p, text, player))
         return True
@@ -1121,15 +1203,23 @@ def _turbo_apply_linux_remap(self, has_kbd):
         text = self.ini.read_text(encoding="utf-8", errors="replace")
     except OSError:
         text = ""
+    from oot_rando.longshot_v4 import is_settings_toml_path
+    if is_settings_toml_path(self.ini) and _settings_toml_keyboard_disabled(text):
+        heal_remapped_ini(self.ini, self.state_path)
+        self.remapped = False
+        self.status = "Turbo A paused: Longshot Controls -> Keyboard is Off (pad A kept intact)"
+        return False
     saved = self._saved()
     if is_any_remapped(text):
         player_lines = dict(saved) if saved else ini_a(DEFAULTS)
     else:
         player_lines = ini_a(parse_binds(text))
+    player_lines = _reconcile_player_binds_for_layout(text, player_lines)
     player_parsed = parse_binds(chr(10).join(f"{k}={v}" for k, v in player_lines.items()))
     k1 = player_parsed["key_a"][0] or ord("E")
     target_key_a = f"{self._linux_vk},0" if has_kbd else f"{k1},{self._linux_vk}"
-    new_text = set_bind_lines_for_path(self.ini, text, {"pad_a": "-1", "key_a": target_key_a})
+    base_text = _ensure_settings_toml_keyboard_on(text) if is_settings_toml_path(self.ini) else text
+    new_text = set_bind_lines_for_path(self.ini, base_text, {"pad_a": "-1", "key_a": target_key_a})
     try:
         _write_text_atomic(self.state_path, json.dumps(player_lines))
         if new_text != text:
