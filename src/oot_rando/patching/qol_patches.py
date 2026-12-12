@@ -1039,6 +1039,11 @@ def add_skip_windows_with_replay(raw, load_flow=None, external_entries=(), allow
 # This is the door actor's opening event, not a cosmetic area presentation.
 # Its parallel branches synchronize on a saved door flag and animate the exit.
 LINK_HOUSE_EXIT = 'Dm_Kokiri_0045'
+# Physical Epona bridge-jump animations across Gerudo Valley's broken bridge (East->West and
+# West->East): both flows warp Epona to the takeoff edge and rely on root-motion Epona_jump /
+# Epona_jump_return with no destination warp, so skipping or fast-forwarding them leaves Link
+# and Epona stranded on the takeoff side.
+GERUDO_VALLEY_HORSE_JUMPS = ('Dm_GerudoValley_0010', 'Dm_GerudoValley_0020')
 SKIP_WINDOW_EXCLUDED_PREFIXES = ('Dm_SY_', 'DmF_', 'ActionGuide', 'GetPouchContent', 'Default', 'OpeningEvent',
                                  'TitleEvent', 'ShieldHylianNaviHintBootEvent', 'MiniGame', 'Minigame')
 
@@ -1051,7 +1056,10 @@ def skip_window_candidates(event_settings_raw):
         if not flow.startswith('Work/' + FLOWS) or not flow.endswith('.evfc'):
             continue
         name = flow[len('Work/' + FLOWS):-len('.evfc')]
-        if name == LINK_HOUSE_EXIT or name in AREA_PRESENTATIONS or name.startswith(SKIP_WINDOW_EXCLUDED_PREFIXES):
+        if (name == LINK_HOUSE_EXIT
+                or name in GERUDO_VALLEY_HORSE_JUMPS
+                or name in AREA_PRESENTATIONS
+                or name.startswith(SKIP_WINDOW_EXCLUDED_PREFIXES)):
             continue
         if not name.startswith('Npc_'):
             names.add(name)

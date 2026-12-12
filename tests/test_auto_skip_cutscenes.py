@@ -129,6 +129,39 @@ class AutoSkipCutscenesNupTest(unittest.TestCase):
         self.assertEqual(e['Event77'].data.params.data['EventName'], 'Dm_Kokiri_0050')
         self.assertEqual(e['Event58'].data.actor_action.v.v, 'EventPlayerWarpToStarterLinkAnchor')
 
+    def test_gerudo_valley_epona_bridge_jumps_keep_native_root_motion_animation(self):
+        # Dm_GerudoValley_0010 (East->West) and Dm_GerudoValley_0020 (West->East) warp Epona
+        # to the takeoff ledge and rely on root-motion Epona_jump / Epona_jump_return with no
+        # destination warp; neither auto_skip_cutscenes nor + skip windows may touch them.
+        candidates = qol_patches.skip_window_candidates(self.ev_raw)
+        for name, expected_as in (
+            ('Dm_GerudoValley_0010', 'Epona_jump'),
+            ('Dm_GerudoValley_0020', 'Epona_jump_return'),
+        ):
+            self.assertIn(name, qol_patches.GERUDO_VALLEY_HORSE_JUMPS)
+            self.assertNotIn(name, candidates)
+            original = self._raw_flow(name)
+            for flow_name in (name, name + '.110'):
+                patched, report = auto_skip_cutscenes.patch_flow(flow_name, original, self.tl_ids, self.mixed)
+                self.assertIsNone(report)
+                self.assertEqual(patched, original)
+            jump_events = [
+                ev for ev in parse_flow(original).flowchart.events
+                if getattr(getattr(ev.data, 'actor_action', None), 'v', None) is not None
+                and ev.data.actor_action.v.v == 'EventPlayAS'
+                and ev.data.params is not None
+                and ev.data.params.data.get('ASName') == expected_as
+            ]
+            self.assertEqual(len(jump_events), 2)
+            for ev in jump_events:
+                self.assertIs(ev.data.params.data.get('IsAnimeDriven'), True)
+                self.assertIs(ev.data.params.data.get('IsWaitEnd'), True)
+
+        gv_raw = self._raw_flow('GerudoValley')
+        gv_patched, gv_rep = auto_skip_cutscenes.patch_flow('GerudoValley', gv_raw, self.tl_ids, self.mixed)
+        self.assertIsNone(gv_rep)
+        self.assertEqual(gv_patched, gv_raw)
+
     def test_house_flags_drive_the_native_open_door_and_leave_the_followup_asleep(self):
         import ainb
         from oot_rando.formats.inspect_resources import Byml
@@ -283,7 +316,11 @@ class AutoSkipCutscenesNupTest(unittest.TestCase):
             self.assertTrue(manifest['settings']['auto_skip_cutscenes'])
             self.assertTrue(manifest['settings']['full']['auto_skip_cutscenes'])
             self._assert_open_house(seed_dir, manifest)
-            self.assertGreaterEqual(len(manifest['skips']['auto_skip_cutscenes']), 190)
+            for jump_flow in qol_patches.GERUDO_VALLEY_HORSE_JUMPS:
+                self.assertNotIn(qol_patches.flow_path(jump_flow), manifest['files'])
+                self.assertNotIn(jump_flow, manifest['skips']['auto_skip_cutscenes'])
+                self.assertNotIn(jump_flow, manifest['skips'].get('cutscene_windows', ()))
+            self.assertGreaterEqual(len(manifest['skips']['auto_skip_cutscenes']), 188)
             rep = verify.verify(NUP, seed_dir)
             self.assertTrue(rep['beatable'])
             self.assertEqual(rep['auto_skip_flows'], len(manifest['skips']['auto_skip_cutscenes']))
@@ -344,6 +381,9 @@ class AutoSkipCutscenesNupTest(unittest.TestCase):
             self.assertFalse(set(auto_skip_cutscenes.LINK_HOUSE_START_VALUES) & set(manifest['start_values']))
             self.assertIn('Dm_Kokiri_0060', manifest['skips']['cutscene_windows'])
             self.assertIn('Dm_Kokiri_0075', manifest['skips']['cutscene_windows'])
+            for jump_flow in qol_patches.GERUDO_VALLEY_HORSE_JUMPS:
+                self.assertNotIn(qol_patches.flow_path(jump_flow), manifest['files'])
+                self.assertNotIn(jump_flow, manifest['skips']['cutscene_windows'])
             self.assertGreaterEqual(manifest['skips']['dialogues'].get('cutscene_rows', 0), 10)
             rep = verify.verify(NUP, seed_dir)
             self.assertTrue(rep['beatable'])
