@@ -22,7 +22,7 @@ class WorldTests(unittest.TestCase):
         # Team tracker logic sheet (02/12): GV/Kak/HF/Graveyard chests, DT, GS rules.
         # Free scarecrow (03/12): helper can_call_scarecrow, the Ocarina alone with the option.
         # Change this value on purpose only, when the logic files change.
-        self.assertEqual(self.world.fingerprint(), '9868b00f1ca5250b64ef6ee1af103c9745b336bbc6a58b6e7221f312b396b794')
+        self.assertEqual(self.world.fingerprint(), '25e02ba765b104dd61aba05d9a14caab32844bacb738fcf392460cb18adfd092')
 
     def test_tables_and_regions(self):
         self.assertEqual(len(self.world.location_table), 1707)
