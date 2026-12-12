@@ -555,6 +555,18 @@ function minorPickupBlockedReason(canonical: string): string | null {
   return null;
 }
 
+function showUnpickableAmmoCheckToast(
+  rawActor: string,
+  canonical: string,
+  seedActors: SeedActorMap,
+  present: number,
+): void {
+  const blocked = minorPickupBlockedReason(canonical);
+  if (blocked === "No Bomb Bag" || blocked === "No Fairy Slingshot" || blocked === "No Fairy Bow") {
+    showBlockedMinorPickupToast(rawActor, canonical, blocked, seedActors, present);
+  }
+}
+
 function showBlockedMinorPickupToast(
   rawActor: string,
   canonical: string,
@@ -850,6 +862,9 @@ function handleInventoryDeltas(deltas: readonly InventoryDelta[]): void {
         continue;
       }
       if (isRupeeActor(actor) || resolveCoalesceGroup(actor) !== null || isMinorConsumableActor(actor)) {
+        // Floor ammo drops without a bag (No Bomb Bag / No Fairy Slingshot / No Fairy Bow) cannot be
+        // physically picked up (PouchMgr::isEnablePushToPouch is false -> items.granted never fires).
+        showUnpickableAmmoCheckToast(rawActor, actor, seedActors, present);
         continue;
       }
     }
