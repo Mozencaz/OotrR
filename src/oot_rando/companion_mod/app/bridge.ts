@@ -127,7 +127,7 @@ const AP_DEDUPE_WINDOW_MS = 5000;
 const DUNGEON_GRANT_SUPPRESS_MS = 2500;
 const DELTA_DEDUPE_WINDOW_MS = 2500;
 const STACKABLE_POLL_DEDUPE_WINDOW_MS = 1200;
-const TRAP_SAME_INSTANCE_DEDUPE_MS = 250;
+const TRAP_SAME_INSTANCE_DEDUPE_MS = 2500;
 const SEQUENCE_GRACE_MS = 1500;
 
 interface ObservedPlayerState {
@@ -152,6 +152,8 @@ let wasOnTitle = false;
 let lastObservedPlayerState: ObservedPlayerState | null = null;
 let trapToastSeq = 0;
 const recentTrapByInstance = new Map<string, number>();
+const lastGenericTrapByCanonical = new Map<string, number>();
+const lastAnyTrapByCanonical = new Map<string, number>();
 const lastBaseGrantByActor = new Map<
   string,
   { amount: number; atMs: number; toastKey: string; coalescedBase: number }
@@ -263,12 +265,28 @@ function smallKeyDedupKeyForKeyRing(canonical: string): string {
 }
 
 function showTrapToast(rawActor: string, canonical: string, seedActors: SeedActorMap, present: number): void {
-  const instanceKey = rawActor !== canonical ? rawActor : canonical;
-  const lastAt = recentTrapByInstance.get(instanceKey);
-  if (lastAt !== undefined && present - lastAt <= TRAP_SAME_INSTANCE_DEDUPE_MS) {
+  const isSpecific = rawActor !== canonical;
+  const instanceKey = isSpecific ? rawActor : canonical;
+  const lastInstanceAt = recentTrapByInstance.get(instanceKey);
+  if (lastInstanceAt !== undefined && present - lastInstanceAt <= TRAP_SAME_INSTANCE_DEDUPE_MS) {
     return;
   }
+  if (!isSpecific) {
+    const lastAnyAt = lastAnyTrapByCanonical.get(canonical);
+    if (lastAnyAt !== undefined && present - lastAnyAt <= TRAP_SAME_INSTANCE_DEDUPE_MS) {
+      return;
+    }
+    lastGenericTrapByCanonical.set(canonical, present);
+  } else {
+    const lastGenericAt = lastGenericTrapByCanonical.get(canonical);
+    if (lastGenericAt !== undefined && present - lastGenericAt <= TRAP_SAME_INSTANCE_DEDUPE_MS) {
+      lastGenericTrapByCanonical.delete(canonical);
+      recentTrapByInstance.set(instanceKey, present);
+      return;
+    }
+  }
   recentTrapByInstance.set(instanceKey, present);
+  lastAnyTrapByCanonical.set(canonical, present);
   trapToastSeq += 1;
   const title = resolveItemLabel(rawActor, 1, seedActors);
   const visual = resolveItemVisual(rawActor, seedActors);
@@ -1234,6 +1252,15 @@ function handleItemGrantedToast(e: {
         showBlockedMinorPickupToast(rawItem, canonical, magicBlocked, seedActors, present);
         return;
       }
+    }
+    const ammoBlocked = minorPickupBlockedReason(canonical);
+    if (
+      ammoBlocked === "No Fairy Slingshot" ||
+      ammoBlocked === "No Bomb Bag" ||
+      ammoBlocked === "No Fairy Bow"
+    ) {
+      showBlockedMinorPickupToast(rawItem, canonical, ammoBlocked, seedActors, present);
+      return;
     }
   }
 

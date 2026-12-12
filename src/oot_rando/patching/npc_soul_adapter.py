@@ -114,12 +114,19 @@ TALK_COMPONENTS = frozenset((
     'NPCTalkForDiggingHoleTour', 'ObstacleHideEvent',
 ))
 
-# The two Hylian minigame hosts also have interactions registered under the
-# minigame's flow rather than the NPC's own. Do not gate exits and give-up paths.
-HYLIAN_MINIGAME_TALKS = {
-    'MiniGame_Fishing': frozenset(('Step01_Child_Talk', 'Step01_Adult_Talk', 'Ready_Child_Talk', 'Ready_Adult_Talk')),
-    'MiniGame_HitTarget': frozenset(('Ready_Npc_Hylia_019_Shop_Child_Talk', 'Ready_Child_Talk', 'Ready_Adult_Talk')),
+# Minigame hosts also have interactions registered under the minigame's flow
+# rather than the NPC's own. Only gate the ready/retry host talks; never gate
+# exits, give-up paths, restricted-door checks, or clear-chest events.
+MINIGAME_TALKS = {
+    'MiniGame_Fishing': ('Hylian', frozenset(('Step01_Child_Talk', 'Step01_Adult_Talk', 'Ready_Child_Talk', 'Ready_Adult_Talk'))),
+    'MiniGame_HitTarget': ('Hylian', frozenset(('Ready_Npc_Hylia_019_Shop_Child_Talk', 'Ready_Child_Talk', 'Ready_Adult_Talk'))),
+    'MiniGame_BombchuBowling': ('Hylian', frozenset(('Ready_Npc_Hylia_021_Shop_Child_Talk',))),
+    'MiniGame_SequentialChoiceTreasure': ('Hylian', frozenset(('Ready_Npc_Hylia_022_Shop_Child_Talk',))),
+    'MiniGame_HorseRace': ('Hylian', frozenset(('Ready_Npc_Hylia_Malon_Adult_Talk',))),
+    'MiniGame_DampeRace': ('Hylian', frozenset(('Ready_Npc_Hylia_Dampe_002_Talk', 'RetryCheck_Npc_Hylia_Dampe_002_Talk'))),
+    'MiniGame_Diving': ('Zora', frozenset(('Ready_Npc_Zora_001_Talk',))),
 }
+HYLIAN_MINIGAME_TALKS = {stem: eps for stem, (tribe, eps) in MINIGAME_TALKS.items() if tribe == 'Hylian'}
 
 # Native Npc_Gerudo_006 opens the Wasteland gate; Npc_Gerudo_004 opens GTG.
 # Ingo starts the ranch race; Mido clears the closed Deku Tree blocker.
@@ -447,8 +454,8 @@ def flow_tribe_of(member_path):
     if not member_path.startswith('Event/EventFlow/') or not member_path.endswith('.bfevfl.zs'):
         return None
     stem = member_path.split('/')[-1].split('.')[0]
-    if stem in HYLIAN_MINIGAME_TALKS:
-        return 'Hylian'
+    if stem in MINIGAME_TALKS:
+        return MINIGAME_TALKS[stem][0]
     if any(stem.startswith(p) for p in NPC_EXCLUDED_PREFIXES):
         return None
     for tribe, prefixes in TRIBE_FLOW_PREFIX.items():
@@ -472,9 +479,9 @@ def language_talk_entries(event_settings):
         entry = row.get('EntryPointName')
         if component not in TALK_COMPONENTS or not entry:
             continue
-        extras = HYLIAN_MINIGAME_TALKS.get(flow.removesuffix('.evfc'))
+        extras = MINIGAME_TALKS.get(flow.removesuffix('.evfc'))
         if extras is not None:
-            if entry in extras:
+            if entry in extras[1]:
                 entries[path].add(entry)
         elif row.get('__RowId', '').startswith(TRIBE_FLOW_PREFIX[tribe]) and not entry.startswith('CheckRestrictedDoor'):
             entries[path].add(entry)

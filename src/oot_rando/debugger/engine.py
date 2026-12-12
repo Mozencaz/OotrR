@@ -251,6 +251,8 @@ def check_category_from_id(cid: str, row: dict[str, Any] | None = None) -> str:
         return "beehives"
     if "#trees#" in cid:
         return "trees"
+    if "#signs#" in cid or cid.startswith("sign#"):
+        return "signs"
     if cid.startswith("cow#") or "#cow#" in cid:
         return "cow"
     if "#shop#" in cid:
@@ -1371,8 +1373,10 @@ class LogicDebuggerEngine:
         self._warned_seed_mismatch: bool = False
         self._warned_bombchu_no_bag: bool = False
         self.extra_candidate_seeds: list[Path] = []
-        # Delayed shop payment / vanilla purchase correlation (OoT Remake deducts Rupees ~0.5-3.5s after shop flag)
+        # Delayed shop payment / vanilla purchase correlation:
+        # Shops deduct Rupees ~0.5-3.5s AFTER flag; Business Scrubs deduct Rupees ~1-10s BEFORE flag.
         self._pending_shop_purchase: dict[str, Any] | None = None
+        self._recent_shop_spend: tuple[float, str, int, int] | None = None
         self._recent_inventory_gain: tuple[float, str, list[str]] | None = None
         # Multi-prize minigame auto-win chain tracker: group_key -> (ts_mono, banc, first_cid)
         self._recent_minigame_wins: dict[str, tuple[float, str, str]] = {}
@@ -1860,6 +1864,17 @@ class LogicDebuggerEngine:
                     rebate = _RUPEE_ITEM_VALUES.get(planned_item, 0)
                     observed_paid = net_spent + rebate if rebate and (exp_price is None or net_spent != exp_price) else net_spent
                     self._pending_shop_purchase = None
+                    self._recent_shop_spend = None
+                elif (
+                    self._recent_shop_spend is not None
+                    and (now_mono - self._recent_shop_spend[0]) <= 12.0
+                    and self._recent_shop_spend[1] == new_banc
+                ):
+                    _, _, net_spent, _ = self._recent_shop_spend
+                    self._recent_shop_spend = None
+                    rebate = _RUPEE_ITEM_VALUES.get(planned_item, 0)
+                    observed_paid = net_spent + rebate if rebate and (exp_price is None or net_spent != exp_price) else net_spent
+                    self._pending_shop_purchase = None
                 else:
                     observed_paid = 0
                     self._pending_shop_purchase = {
@@ -1997,6 +2012,12 @@ class LogicDebuggerEngine:
                 actors = self.index.actors_by_hash.get(int(h64))
                 if actors:
                     ae = actors[0]
+                    # Business Scrubs are tracked via Rando.Check.<hex> (scrub#...), not their actor bool64.
+                    # Suppress misleading "[VANILLA SCRUBS] ... vanilla_unshuffled" when scrubs are shuffled here.
+                    if ae.category in ("scrub", "scrubs") and any(
+                        cid_k.startswith("scrub#") for cid_k in self.index.shops_by_id
+                    ):
+                        continue
                     if ae.category in _ENV_CATEGORIES:
                         self.crates_env_broken_count += 1
                     ev_k = "POT" if ae.category == "pots" else ("CRATE" if ae.category == "crates" else "ENV")
@@ -2091,6 +2112,7 @@ class LogicDebuggerEngine:
                     bought_lbl = f" for {', '.join(recent_gain)}" if recent_gain else " (repeatable/vanilla refill or scrub)"
                     if recent_gain:
                         self._recent_inventory_gain = None
+                    self._recent_shop_spend = (now_mono, new_banc, spent, prev_rupees)
                     self._record_event(
                         kind="SHOP",
                         severity="INFO",

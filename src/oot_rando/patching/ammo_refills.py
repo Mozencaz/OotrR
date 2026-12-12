@@ -22,6 +22,8 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 TABLE = RSDB_FILES['PouchActorInfo']
 GLOBAL_AI_PACK = 'Pack/AI.Global.Product.111.pack.zs'
 POUCH_EVENT_AINB = 'AI/PouchContent.event.root.ainb'
+POUCH_SYSTEM_PACK = 'Pack/Actor/PouchSystemActor.pack.zs'
+POUCH_SYSTEM_BAG_AINB = 'AI/OneShotSettingBagOnFirstGet.module.ainb'
 STICK_EXPANSION_ACTORS = (
     'Item_DekuStick',
     'Item_DekuStickBundle_Small',
@@ -198,7 +200,8 @@ def patch_expansion_ainb(ainb_raw, *, seed_tag='global', direct_kind=None):
     """
     import ainb
 
-    doc = copy.deepcopy(ainb.AINB.from_binary(ainb_raw).as_dict())
+    orig = ainb.AINB.from_binary(ainb_raw)
+    doc = copy.deepcopy(orig.as_dict())
     nodes = doc['Nodes']
     entries = [n for n in nodes if n.get('Name') == 'EventTriggerGetFirstExpansionMaxNumActor']
     if len(entries) != 1:
@@ -297,8 +300,159 @@ def patch_global_ai_pack(raw):
     return byml_codec.build_sarc(files), [POUCH_EVENT_AINB]
 
 
+def patch_pouch_system_bag_ainb(ainb_raw):
+    """Patch ``AI/OneShotSettingBagOnFirstGet.module.ainb`` in ``PouchSystemActor.pack.zs``.
+
+    Vanilla ``PouchSystemActor.EventTriggerAddOrRemovePouchContent`` (used by all
+    chests and event grants via ``GetPouchContent.bfevfl.zs``) unwraps ammo bundles
+    with ``QueryGetBundleActorName`` and auto-grants:
+      - ``Item_BulletBag_Small`` on ``Item_DekuSeed`` (leaks Bullet Bag from seed chests)
+      - ``Item_BombBag_Small`` on ``Item_Bomb`` (leaks Bomb Bag + 20 Bombs + 20 Bombchus
+        from bomb refill chests such as ``Item_BombBundle_Small``)
+      - ``Item_StickBag_Small`` / ``Item_NutBag_Small`` checked only against
+        ``IsGet.Item_DekuStick`` / ``IsGet.Item_DekuNut`` (can downgrade Medium/Large bags)
+
+    Route ``Item_DekuSeed`` and ``Item_Bomb`` to ``OneshotDoNothing``, and guard
+    ``Item_DekuStick`` and ``Item_DekuNut`` against all three bag tiers.
+    """
+    import ainb
+
+    orig = ainb.AINB.from_binary(ainb_raw)
+    doc = copy.deepcopy(orig.as_dict())
+    nodes = doc['Nodes']
+    stick_guard_guid = _stable_guid('pouch-system-bag/stick-bag-guard/sel-0')
+    if any(n.get('GUID') == stick_guard_guid for n in nodes):
+        return ainb_raw, False
+
+    sels = [n for n in nodes if n.get('Node Type') == 'Element_StringSelector']
+    if len(sels) != 1:
+        raise ValueError('Unexpected Element_StringSelector count in OneShotSettingBagOnFirstGet.module.ainb.')
+    sel = sels[0]
+    struct_node = next(
+        n for n in nodes
+        if n.get('Name') == 'QueryGetNonStructGameDataStruct'
+        and any(p.get('Default Value') == 'IsGet'
+                for p in n.get('Parameters', {}).get('Inputs', {}).get('String', ()))
+    )
+    q_tpl = next(n for n in nodes if n.get('Name') == 'QueryGetGameDataBool')
+    b_tpl = next(n for n in nodes if n.get('Node Type') == 'Element_BoolSelector')
+    noop = next(p['Node Index'] for p in sel['Plugs']['Child'] if p.get('Is Default') is True)
+    stick_grant = next(
+        n['Node Index'] for n in nodes
+        if n.get('Name') == 'OneShotAddOrRemovePouchContent'
+        and any(p.get('Default Value') == STICK_BAG_ACTOR
+                for p in n.get('Parameters', {}).get('Inputs', {}).get('String', ()))
+    )
+    nut_grant = next(
+        n['Node Index'] for n in nodes
+        if n.get('Name') == 'OneShotAddOrRemovePouchContent'
+        and any(p.get('Default Value') == NUT_BAG_ACTOR
+                for p in n.get('Parameters', {}).get('Inputs', {}).get('String', ()))
+    )
+
+    struct_idx = struct_node['Node Index']
+    struct_plugs = struct_node.setdefault('Plugs', {}).setdefault('Generic', [])
+
+    def build_bag_guard(tag, bag_names, grant_idx):
+        nxt_false = grant_idx
+        for tier_idx, bag_name in reversed(list(enumerate(bag_names))):
+            q_i = len(nodes)
+            q = copy.deepcopy(q_tpl)
+            q.update({
+                'Node Index': q_i,
+                'GUID': _stable_guid(f'pouch-system-bag/{tag}/q-{tier_idx}'),
+                'Queries': [struct_idx],
+                'Plugs': {},
+            })
+            q['Parameters']['Inputs']['String'] = [_ainb_default('GameDataName', bag_name)]
+            q['Parameters']['Inputs']['Pointer'] = [{
+                'Name': 'ParentStruct',
+                'Classname': 'const void',
+                'Default Value': None,
+                'Node Index': struct_idx,
+                'Output Index': 0,
+                'Flags': [],
+            }]
+            nodes.append(q)
+            struct_plugs.append({'Node Index': q_i, 'Name': 'Value'})
+
+            s_i = len(nodes)
+            s = copy.deepcopy(b_tpl)
+            s.update({
+                'Node Index': s_i,
+                'GUID': _stable_guid(f'pouch-system-bag/{tag}/sel-{tier_idx}'),
+                'Queries': [q_i],
+                'Attachments': [],
+                'Flags': [],
+                'XLink Actions': [],
+            })
+            s['Parameters'] = {
+                'Inputs': {'Bool': [{
+                    'Name': 'Input',
+                    'Default Value': False,
+                    'Node Index': q_i,
+                    'Output Index': 0,
+                    'Flags': [],
+                }]},
+                'Outputs': {},
+            }
+            s['Plugs'] = {
+                'Generic': [{'Node Index': q_i, 'Name': 'Input', 'Unknown 1': 0, 'Unknown 2': 0}],
+                'Child': [{'Node Index': noop, 'Name': 'True'}, {'Node Index': nxt_false, 'Name': 'False'}],
+            }
+            nodes.append(s)
+            nxt_false = s_i
+        return nxt_false
+
+    stick_head = build_bag_guard(
+        'stick-bag-guard',
+        ('Item_StickBag_Small', 'Item_StickBag_Medium', 'Item_StickBag_Large'),
+        stick_grant,
+    )
+    nut_head = build_bag_guard(
+        'nut-bag-guard',
+        ('Item_NutBag_Small', 'Item_NutBag_Medium', 'Item_NutBag_Large'),
+        nut_grant,
+    )
+
+    retarget = {
+        'Item_DekuSeed': noop,
+        'Item_Bomb': noop,
+        'Item_DekuStick': stick_head,
+        'Item_DekuNut': nut_head,
+    }
+    seen = set()
+    for plug in sel['Plugs']['Child']:
+        cond = plug.get('Condition')
+        if cond in retarget:
+            plug['Node Index'] = retarget[cond]
+            seen.add(cond)
+    if seen != set(retarget):
+        raise ValueError(f'Missing expected conditions in OneShotSettingBagOnFirstGet: {set(retarget) - seen}')
+
+    patched_obj = ainb.AINB.from_dict(doc)
+    if patched_obj.blackboard is None and orig.blackboard is not None:
+        patched_obj.blackboard = orig.blackboard
+    out = patched_obj.to_binary()
+    if ainb.AINB.from_binary(out).as_dict() != doc:
+        raise ValueError('Patched OneShotSettingBagOnFirstGet AINB failed readback.')
+    return out, True
+
+
+def patch_pouch_system_pack(raw):
+    """Patch ``AI/OneShotSettingBagOnFirstGet.module.ainb`` inside ``Pack/Actor/PouchSystemActor.pack.zs``."""
+    files = dict(sarc(raw))
+    if POUCH_SYSTEM_BAG_AINB not in files:
+        return raw, []
+    patched_ainb, changed = patch_pouch_system_bag_ainb(files[POUCH_SYSTEM_BAG_AINB])
+    if not changed:
+        return raw, []
+    files[POUCH_SYSTEM_BAG_AINB] = patched_ainb
+    return byml_codec.build_sarc(files), [POUCH_SYSTEM_BAG_AINB]
+
+
 def apply(existing, generated, read_raw):
-    """Compose native packs, derived packs, global PouchContent event AI, and RSDB PouchActorInfo."""
+    """Compose native packs, derived packs, global/pouch-system AI, and RSDB PouchActorInfo."""
     records = {}
     paths = set(NATIVE_PACKS) | {p for p in existing if p.startswith('Pack/Actor/')}
     for path in sorted(paths):
@@ -322,6 +476,15 @@ def apply(existing, generated, read_raw):
         if changed_ai:
             existing[GLOBAL_AI_PACK] = patched_ai
             records[GLOBAL_AI_PACK] = changed_ai
+    try:
+        pouch_sys_raw = existing[POUCH_SYSTEM_PACK] if POUCH_SYSTEM_PACK in existing else read_raw(POUCH_SYSTEM_PACK)
+    except KeyError:
+        pouch_sys_raw = None
+    if pouch_sys_raw is not None:
+        patched_sys, changed_sys = patch_pouch_system_pack(pouch_sys_raw)
+        if changed_sys:
+            existing[POUCH_SYSTEM_PACK] = patched_sys
+            records[POUCH_SYSTEM_PACK] = changed_sys
     table_raw = existing[TABLE] if TABLE in existing else read_raw(TABLE)
     patched_table = patch_table(table_raw)
     if patched_table != table_raw:
