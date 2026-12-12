@@ -110,6 +110,11 @@ class NpcLanguageNupTest(unittest.TestCase):
             'Npc_SkullChild_001': {'Talk'},  # Hylian despite not having the tribe prefix.
             'MiniGame_Fishing': {'Step01_Adult_Talk', 'Step01_Child_Talk'},
             'MiniGame_HitTarget': {'Ready_Npc_Hylia_019_Shop_Child_Talk'},
+            'MiniGame_BombchuBowling': {'Ready_Npc_Hylia_021_Shop_Child_Talk'},
+            'MiniGame_SequentialChoiceTreasure': {'Ready_Npc_Hylia_022_Shop_Child_Talk'},
+            'MiniGame_HorseRace': {'Ready_Npc_Hylia_Malon_Adult_Talk'},
+            'MiniGame_DampeRace': {'Ready_Npc_Hylia_Dampe_002_Talk', 'RetryCheck_Npc_Hylia_Dampe_002_Talk'},
+            'MiniGame_Diving': {'Ready_Npc_Zora_001_Talk'},
             'Npc_Goron_002_Child': {'StoneOfFire_IsCompleted_Talk'},
             'Npc_Kokiri_Saria_Child': {'Talk', 'Meet_DekuTree_IsAfter_Step01_Exp_Talk'},
             'Npc_Gerudo_001': {'Talk_Meeting'},
@@ -120,6 +125,9 @@ class NpcLanguageNupTest(unittest.TestCase):
         self.assertIn(dampe_variant, output)
         self.assertNotIn('Talk_TakeOffHat', entries[PREFIX + 'MiniGame_Fishing' + SUFFIX])
         self.assertNotIn('MiniGame_HitTarget_GiveupTalk', entries[PREFIX + 'MiniGame_HitTarget' + SUFFIX])
+        self.assertNotIn('CheckRestrictedDoor', entries[PREFIX + 'MiniGame_SequentialChoiceTreasure' + SUFFIX])
+        self.assertNotIn('MiniGame_SequentialChoiceTreasure_OpenClearTreasureBox',
+                         entries[PREFIX + 'MiniGame_SequentialChoiceTreasure' + SUFFIX])
         self.assertIn(PREFIX + 'Npc_Kokiri_Mido_Child' + SUFFIX, output)
         self.assertIn(PREFIX + 'Npc_Hylia_021_Shop_Child' + SUFFIX, output)
         saria = PREFIX + 'Npc_Kokiri_Saria_Child' + SUFFIX

@@ -641,6 +641,10 @@ def verify(nup_path, seed_dir):
         if ammo_refills.GLOBAL_AI_PACK in manifest['files']:
             if ammo_refills.patch_global_ai_pack(out(ammo_refills.GLOBAL_AI_PACK))[1]:
                 raise ValueError('Global PouchContent Stick/Nut expansion AI patch incomplete.')
+        if ammo_refills.POUCH_SYSTEM_PACK not in manifest['files']:
+            raise ValueError('Missing PouchSystemActor OneShotSettingBagOnFirstGet patch.')
+        if ammo_refills.patch_pouch_system_pack(out(ammo_refills.POUCH_SYSTEM_PACK))[1]:
+            raise ValueError('PouchSystemActor chest/event bag-leak guard patch incomplete.')
         raw = out(ammo_refills.TABLE)
         if ammo_refills.patch_table(raw) != raw:
             raise ValueError('Pouch database still awards a bullet bag or quiver on refill.')

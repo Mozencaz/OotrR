@@ -23,7 +23,7 @@ def flow_paths(options, members=None):
     """Required flows, with existing update variants; off requires no reads."""
     if options.get('shuffle_master_sword'):
         required = FLOWS
-    elif options.get('shuffle_kokiri_sword'):
+    elif options.get('shuffle_kokiri_sword') or options.get('starting_age') == 'adult':
         required = (FLOWS[2],)
     else:
         return ()
