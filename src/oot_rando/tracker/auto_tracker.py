@@ -1555,7 +1555,11 @@ def _sanitize_seed_graph(wdata, graph, active_ring_sk):
     raw_loc_reqs = graph.get('locations') or {}
     if isinstance(raw_loc_reqs, dict):
         for loc_name, reqs in raw_loc_reqs.items():
-            if loc_name not in known_locations and not str(loc_name).startswith('Craft|'):
+            if (
+                loc_name not in known_locations
+                and loc_name not in known_events
+                and not str(loc_name).startswith('Craft|')
+            ):
                 continue
             kept = [
                 str(it)
