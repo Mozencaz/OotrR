@@ -282,7 +282,10 @@ def patch_expansion_ainb(ainb_raw, *, seed_tag='global', direct_kind=None):
         kept.append({'Node Index': noop, 'Name': '', 'Is Default': True})
         sel['Plugs']['Child'] = kept
 
-    out = ainb.AINB.from_dict(doc).to_binary()
+    patched_obj = ainb.AINB.from_dict(doc)
+    if patched_obj.blackboard is None and orig.blackboard is not None:
+        patched_obj.blackboard = orig.blackboard
+    out = patched_obj.to_binary()
     if ainb.AINB.from_binary(out).as_dict() != doc:
         raise ValueError('Patched PouchContent expansion AINB failed readback.')
     return out, True

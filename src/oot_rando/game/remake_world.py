@@ -749,7 +749,8 @@ OOTRR_CHEST_EVENTS = {
     'WaterTemple#3693930347660122883': 'WT 2F North Chest Reach',  # OOTRR: Water Temple Central Bow Target Chest
     'ZoraRiver#8838426083116998768': 'ZR Open Grotto Chest Reach',  # OOTRR: ZR Open Grotto Chest
 }
-CHEST_RULE_EVENTS.update(OOTRR_CHEST_EVENTS)
+for _cid, _ev in OOTRR_CHEST_EVENTS.items():
+    CHEST_RULE_EVENTS.setdefault(_cid, _ev)
 
 # Chests the remake adds where AP has no chest at all (no AP location to match): each is a
 # location of its own, its rule the remake event of the same name (CHEST_RULE_EVENTS).
