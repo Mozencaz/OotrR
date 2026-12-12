@@ -1321,16 +1321,66 @@ def story_start_values():
 # per expression, :func:`oot_rando.patching.quest_guard.guard_requests`). The scenes
 # themselves still play. Not validated in game.
 ARRIVE_FLOW = 'Event/EventFlow/Dm_SY_BancChangeArrive.bfevfl.zs'
+ESCAPE_FLOW = 'Event/EventFlow/Dm_SY_BancChange_EscapeDungeon.bfevfl.zs'
 CASTLE_FLOW = 'Event/EventFlow/Goto_HyruleCastle.bfevfl.zs'
+TALON_FLOWS = ('Event/EventFlow/Dm_HrlCastle_0020.bfevfl.zs', 'Event/EventFlow/Dm_HrlCastle_0020.110.bfevfl.zs')
 WATER_FLOW = 'Event/EventFlow/Get_StoneOfWater.bfevfl.zs'
 WATER_EARLY_STEPS = ('Step01', 'Step02', 'Step04', 'Step05', 'Step05_01', 'Step06')
+CASTLE_EARLY_STEPS = ('Step02', 'Step02_01', 'Step03', 'Step03_02')
+MALON_CASTLE_GIFT_GIVEN = 'HaveTalked_Special.Goto_HyruleCastle_Goto_HyruleCastle_AfterMalonAppear_Event38'
 FIRST_ARRIVAL_REQUESTS = {
-    ARRIVE_FLOW: (('Get_StoneOfWater', ('Step03', 'Step03_Impa')), ('SageOfSpirit', ('Step04',))),
+    ARRIVE_FLOW: (
+        ('Get_StoneOfWater', ('Step03', 'Step03_Impa')),
+        ('SageOfSpirit', ('Step04',)),
+        ('SageOfShadow', ('GoToDungeon', 'GotGlassTruth')),
+        ('SageOfWater', ('Step03',)),
+    ),
+    ESCAPE_FLOW: (
+        ('Goto_HyruleCastle', ('Step01',)),
+        ('Meet_GreatFairy', ('GoToTopOfMountain',)),
+        ('AllSage', ('Step01_00',)),
+    ),
     WATER_FLOW: (('Get_StoneOfWater', WATER_EARLY_STEPS),),
     FIRE_STONE_FLOW: (('Get_StoneOfFire', ('DeathMtTrailNpc',)),),
-    CASTLE_FLOW: (('Goto_HyruleCastle', ('Step02_01',)),),
+    CASTLE_FLOW: (('Goto_HyruleCastle', CASTLE_EARLY_STEPS),),
+    **{path: (('Goto_HyruleCastle', ('Step04',)),) for path in TALON_FLOWS},
 }
 FORWARD_PREFIX = 'RandoArrivalForward'
+
+
+def malon_castle_egg_once(raw):
+    """``Goto_HyruleCastle``: first-visit Malon hands over her gift once, by her own saved talk flag.
+
+    Vanilla branches ``Event41`` on ``Goto_HyruleCastle_IsAfter_Step02_01_Exp`` while ``Event76``
+    at the end of the gift chain writes ``HaveTalked_Special..._Event38`` (saved in slot 0).
+    Testing the saved flag prevents re-granting Weird Egg if the castle quest was ever at or
+    before ``Step02_01``, and lets ``HC Malon Egg`` still pay out under ``shuffle_child_trade``
+    when a shuffled Weird Egg hatched into ``Step03_02`` before Malon was spoken to.
+    Returns (bytes, report)."""
+    flow = _Chart(raw)
+    gate = flow.event('Event41', 'SwitchEvent')
+    after, give = case_target(gate, 0), case_target(gate, 1)
+    marker = flow.event('Event76', 'ActionEvent')
+    if (event_params_of(gate) != {'GameDataName': 'Goto_HyruleCastle_IsAfter_Step02_01_Exp'}
+            or after is None or after.name != 'Event89'
+            or give is None or give.name != 'Event189'
+            or event_params_of(marker) != {'GameDataName': MALON_CASTLE_GIFT_GIVEN, 'Index': -1, 'Value': True}):
+        raise ValueError('Unexpected Hyrule Castle Malon gift dispatch (already patched?).')
+    from evfl.util import make_rindex
+    owner = flow.actor('GameDataActor')
+    gate.data.actor = make_rindex(owner)
+    gate.data.actor_query = make_rindex(flow.holder(owner.queries, 'EventQueryIsGameDataBool'))
+    new_params = {'GameDataName': MALON_CASTLE_GIFT_GIVEN, 'Index': -1}
+    gate.data.params.data = dict(new_params)
+    flow.expected['Event41'] = dict(new_params)
+    result, events = flow.write()
+    written = events['Event41']
+    if (written.data.actor_query.v.v != 'EventQueryIsGameDataBool'
+            or event_params_of(written) != new_params
+            or case_target(written, 0).name != 'Event89'
+            or case_target(written, 1).name != 'Event189'):
+        raise ValueError('Hyrule Castle Malon gift dispatch wrongly rewritten.')
+    return result, {'flow': CASTLE_FLOW, 'switch': 'Event41', 'flag': MALON_CASTLE_GIFT_GIVEN}
 
 
 def first_arrival_forward(path, raw, steps):
@@ -2274,6 +2324,7 @@ def flow_fixes(stones, npc_gifts=None):
         (FIRE_STONE_FLOW, 'darunia_gift', darunia_gift_after_dungeon),
         (DARUNIA_GIFT_FLOW, 'fire_quest_forward', keep_fire_quest_forward),
         (EPONA_FLOW, 'second_malon', second_malon_after_talon),
+        (CASTLE_FLOW, 'malon_castle_egg_once', malon_castle_egg_once),
         (MALON_CHILD_FLOW, 'epona_malon_child_forbid', malon_child_clears_forbid),
         (MALON_ADULT_FLOW, 'epona_malon_adult_step', malon_adult_keeps_epona_step),
         (EPONA_SONG_DEMO_FLOW, 'epona_song_forward', epona_song_keeps_quest_forward),
