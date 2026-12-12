@@ -177,19 +177,30 @@ class NativeSourceTextureTests(unittest.TestCase):
         tables_copy = copy.deepcopy(self.tables)
         raw_maps = {}
         files = textures.build_files(tree_only_recs, maps, raw_maps, self.pack, self.read, tables_copy)
+        actor_rows = {r['__RowId']: r for r in tables_copy['ActorInfo']}
         for rec in tree_only_recs:
             actor_name = rec['variants'][0]['textured_actor']
-            pack = sarc(files[f'Pack/Actor/{actor_name}.pack.zs'][0])
+            pack_bytes = files[f'Pack/Actor/{actor_name}.pack.zs'][0]
+            self.assertGreaterEqual(
+                actor_rows[actor_name]['InstanceHeapSize'],
+                len(pack_bytes) * 2 + 0x40000,
+                f'{actor_name} InstanceHeapSize below 2x pack + 256 KB safety floor',
+            )
+            pack = sarc(pack_bytes)
             components = resolve_components(pack, actor_name, codec)
             self.assertEqual(components['DropRef'], f'?Component/DropParam/{actor_name}.game__component__DropParam.bgyml')
-            ai_doc = _ainb.AINB.from_binary(pack[f'AI/{actor_name}.root.ainb']).as_dict()
-            self.assertFalse(
-                any(n.get('Name') == 'OneShotDropDrop' for n in ai_doc['Nodes']),
-                f'Skulltula bonk tree {actor_name} still invokes OneShotDropDrop',
-            )
-            res_sub = 'Drop/DropSubTable/DropTable_ResourceSupply_00.game__drop__DropSubTable.bgyml'
-            if res_sub in pack:
-                self.assertEqual(codec.load(pack[res_sub])['root'].get('Items'), [])
+            ainb_members = [k for k in pack if k.startswith('AI/') and k.endswith('.ainb')]
+            self.assertGreaterEqual(len(ainb_members), 2, f'{actor_name} missing inherited tree AINB members')
+            for ainb_member in ainb_members:
+                ai_doc = _ainb.AINB.from_binary(pack[ainb_member]).as_dict()
+                self.assertFalse(
+                    any(n.get('Name') in textures.TREE_SPAWN_DROP_NODES for n in ai_doc['Nodes']),
+                    f'Skulltula bonk tree {actor_name} ({ainb_member}) still invokes tree drop spawn nodes',
+                )
+            sub_tables = [k for k in pack if k.startswith('Drop/DropSubTable/') and k.endswith('.bgyml')]
+            self.assertTrue(sub_tables)
+            for sub_member in sub_tables:
+                self.assertEqual(codec.load(pack[sub_member])['root'].get('Items'), [], (actor_name, sub_member))
 
         gd_path = next(p for p in self.members if p.startswith('GameData/GameDataList.Product.') and p.endswith('.byml.zs'))
         gd_before = self.read(gd_path)

@@ -86,6 +86,49 @@ def _merged(pack, ref):
     return merged
 
 
+TREE_SPAWN_DROP_NODES = frozenset(('OneShotDropDrop', 'OneShotDropReserveDropItemCreate'))
+
+
+def _neuter_tree_drop_nodes(nodes, hold_template):
+    """Replace any drop-spawning nodes in ``nodes`` in-place with ``ExecuteGenericDummyAction``."""
+    changed = False
+    for idx, node in enumerate(nodes):
+        if node.get('Name') in TREE_SPAWN_DROP_NODES:
+            noop = copy.deepcopy(hold_template)
+            noop.update({
+                'Node Index': node['Node Index'],
+                'GUID': node['GUID'],
+                'Flags': [],
+                'Queries': [],
+                'Attachments': [],
+                'XLink Actions': [],
+                'Plugs': {},
+                'Parameters': {'Inputs': {}, 'Outputs': {}},
+            })
+            nodes[idx] = noop
+            changed = True
+    return changed
+
+
+def _neuter_ainb_tree_drops(raw_ainb, hold_template):
+    """Strip ``OneShotDropDrop`` / ``OneShotDropReserveDropItemCreate`` from an inherited tree AINB."""
+    import ainb
+    script = ainb.AINB.from_binary(raw_ainb)
+    document = script.as_dict()
+    if not _neuter_tree_drop_nodes(document['Nodes'], hold_template):
+        return raw_ainb
+    out = ainb.AINB.from_dict(document)
+    if script.blackboard is not None:
+        out.blackboard = script.blackboard
+    else:
+        from ainb.blackboard import Blackboard
+        out.blackboard = Blackboard()
+    result = out.to_binary()
+    if ainb.AINB.from_binary(result).as_dict() != document:
+        raise ValueError('Inherited tree AINB drop suppression failed readback.')
+    return result
+
+
 def visibility_ai(raw, flag, filename, materials, templates, *, suppress_tree_drop=False):
     """Run the native graph and a flag-driven model visibility branch together."""
     import ainb
@@ -103,23 +146,10 @@ def visibility_ai(raw, flag, filename, materials, templates, *, suppress_tree_dr
         document = ainb.AINB.from_binary(raw).as_dict()
     nodes = document['Nodes']
     if suppress_tree_drop:
-        # Skulltula bonk trees must never invoke OneShotDropDrop (only ActorLogicTree.IsShake
-        # pops out Enemy_Skulltula_Gold); swap any native OneShotDropDrop node to a no-op
-        # ExecuteGenericDummyAction in place so the tree never drops bonus rupees/hearts.
-        for idx, node in enumerate(nodes):
-            if node.get('Name') == 'OneShotDropDrop':
-                noop = copy.deepcopy(templates['hold'])
-                noop.update({
-                    'Node Index': node['Node Index'],
-                    'GUID': node['GUID'],
-                    'Flags': [],
-                    'Queries': [],
-                    'Attachments': [],
-                    'XLink Actions': [],
-                    'Plugs': {},
-                    'Parameters': {'Inputs': {}, 'Outputs': {}},
-                })
-                nodes[idx] = noop
+        # Skulltula bonk trees must never invoke OneShotDropDrop / ReserveDropItemCreate
+        # (only ActorLogicTree.IsShake pops out Enemy_Skulltula_Gold); swap any native
+        # drop-spawn node to a no-op ExecuteGenericDummyAction in place.
+        _neuter_tree_drop_nodes(nodes, templates['hold'])
     if len(document['Commands']) != 1 or document['Commands'][0]['Name'] != 'Root':
         raise ValueError('Unexpected source AI commands.')
     old_root = document['Commands'][0]['Root Node Index']
@@ -520,10 +550,15 @@ def build_files(records, maps, raw_maps, read_pack, read_raw, tables):
                         override['BlackboardRef'] = '?' + bb_ref
                 elif is_gs_bonk_tree:
                     # Skulltula bonk trees must never roll DropTable_ResourceSupply_00 and drop
-                    # a bonus rupee alongside the Gold Skulltula; in addition to neutering
-                    # OneShotDropDrop in AI above, point every drop table (including inherited
-                    # Obj_Tree / DropTable_ResourceSupply_00 entries inside the pack) at
-                    # DropTable_None (Items: []).
+                    # a bonus rupee alongside the Gold Skulltula:
+                    # 1. Neuter OneShotDropDrop / OneShotDropReserveDropItemCreate in EVERY
+                    #    inherited .ainb inside the pack (Land_Tree_BeechMiddle_A_01.root.ainb,
+                    #    Obj_Tree.root.ainb, etc.), not just the cloned root AINB.
+                    # 2. Empty every DropSubTable inside the pack to Items: [] and point both
+                    #    the actor's DropParam and inherited Obj_Tree DropParam at DropTable_None.
+                    for member_name in sorted(cloned):
+                        if member_name.endswith('.ainb') and member_name != 'AI/' + filename + '.ainb':
+                            cloned[member_name] = _neuter_ainb_tree_drops(cloned[member_name], templates['hold'])
                     none_sub = 'Work/Drop/DropSubTable/DropTable_None.game__drop__DropSubTable.gyml'
                     empty_tbl = f'Work/Drop/DropTable/{actor}_Empty.game__drop__DropTable.gyml'
                     drop_param_path = f'Component/DropParam/{actor}.game__component__DropParam.bgyml'
@@ -533,10 +568,10 @@ def build_files(records, maps, raw_maps, read_pack, read_raw, tables):
                     })
                     cloned[pack_path(none_sub)] = empty_sub_bytes
                     cloned[pack_path(empty_tbl)] = empty_tbl_bytes
-                    res_sub = 'Drop/DropSubTable/DropTable_ResourceSupply_00.game__drop__DropSubTable.bgyml'
+                    for member_name in sorted(cloned):
+                        if member_name.startswith('Drop/DropSubTable/') and member_name.endswith('.bgyml'):
+                            cloned[member_name] = empty_sub_bytes
                     res_tbl = 'Drop/DropTable/DropTable_ResourceSupply_00.game__drop__DropTable.bgyml'
-                    if res_sub in cloned:
-                        cloned[res_sub] = empty_sub_bytes
                     if res_tbl in cloned:
                         cloned[res_tbl] = empty_tbl_bytes
                     drop_tables = [empty_tbl]
@@ -554,13 +589,17 @@ def build_files(records, maps, raw_maps, read_pack, read_raw, tables):
                 cloned[f'Actor/{actor}.engine__actor__ActorParam.bgyml'] = codec.dump({
                     'endian': '<', 'version': 7, 'root': {
                         '$parent': f'Work/Actor/{source}.engine__actor__ActorParam.gyml', 'Components': override}})
-                files[path] = (codec.build_sarc(cloned), f'Pack/Actor/{source}.pack.zs')
+                source_sarc = codec.build_sarc(cloned)
+                files[path] = (source_sarc, f'Pack/Actor/{source}.pack.zs')
                 for name in ('ActorInfo', 'GameActorInfo'):
                     row = copy.deepcopy(row_index[name][source])
                     row['__RowId'] = actor
                     # The second model and extra AI nodes need their own instance allocation.
                     if name == 'ActorInfo':
-                        row['InstanceHeapSize'] = row.get('InstanceHeapSize', 0) * 2 + 0x10000
+                        row['InstanceHeapSize'] = max(
+                            row.get('InstanceHeapSize', 0) * 2 + 0x10000,
+                            len(source_sarc) * 2 + 0x40000,
+                        )
                         row['ModelProjectName'] = project
                         row['UsePreActorRenderer'] = False
                     tables[name].append(row)

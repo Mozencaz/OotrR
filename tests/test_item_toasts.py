@@ -59,6 +59,19 @@ class ItemToastsIntegrationTests(unittest.TestCase):
             extra_shop_actors=['Item_Soul_Stalfos', 'Item_AP_123456789abc', 'Item_Prog_Bow_1'],
         )
         self.assertEqual(set(extra_raw), set(item_toasts.TOAST_FLOWS))
+        self.assertIs(report['action_guide']['ocarina_modal_bypassed'], True)
+        ag_chart = parse_flow(extra_raw[item_toasts.ACTION_GUIDE_FLOW]).flowchart
+        ag_eps = {e.name: e for e in ag_chart.entry_points}
+        for ep_name in ('ActionGuide', 'ActionGuideForShop'):
+            ag_reached = {ev.name for ev in reachable(ag_eps[ep_name].main_event.v)}
+            for modal_tail in ('Event44', 'Event88', 'RandoOcarinaHeld', 'RandoOcarinaGuide'):
+                self.assertNotIn(modal_tail, ag_reached, (ep_name, modal_tail))
+        oc_ep = ag_eps['OpenActionGuideSceenForOcarina']
+        self.assertEqual(oc_ep.main_event.v.name, 'Event42')
+        oc_reached = {ev.name for ev in reachable(oc_ep.main_event.v)}
+        self.assertNotIn('Event53', oc_reached)
+        self.assertIn('Event43', oc_reached)
+
         self.assertEqual(
             report['dm_sy_shop_get']['extra_actors'],
             ['Item_AP_123456789abc', 'Item_Soul_Stalfos'],
@@ -164,6 +177,11 @@ class ItemToastsIntegrationTests(unittest.TestCase):
         self.assertEqual(
             game_defaults.read_defaults(patched_gd, item_toasts.FIRST_PICKUP_SUPPRESSED_FLAGS),
             item_toasts.FIRST_PICKUP_SUPPRESSED_FLAGS,
+        )
+        unsuppressed_expect = {k: False for k in item_toasts.UNSUPPRESSED_BAG_GRANT_FLAGS}
+        self.assertEqual(
+            game_defaults.read_defaults(patched_gd, unsuppressed_expect),
+            unsuppressed_expect,
         )
 
         # Big chest EventSetting switches Dm_SY_Treasurebox away from AllHideEvent

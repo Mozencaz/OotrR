@@ -126,7 +126,17 @@ const BOW_UNLOCK_WINDOW_MS = 2000;
 const AP_DEDUPE_WINDOW_MS = 5000;
 const DUNGEON_GRANT_SUPPRESS_MS = 2500;
 const DELTA_DEDUPE_WINDOW_MS = 2500;
+const STACKABLE_POLL_DEDUPE_WINDOW_MS = 1200;
+const TRAP_SAME_INSTANCE_DEDUPE_MS = 250;
 const SEQUENCE_GRACE_MS = 1500;
+
+interface ObservedPlayerState {
+  readonly life: number;
+  readonly maxLife: number;
+  readonly mp: number;
+  readonly maxMp: number;
+  readonly walletFull: boolean;
+}
 
 let reading = false;
 let resyncWanted = false;
@@ -139,6 +149,9 @@ let lastDiskSeq = 0;
 let lastBowAcquiredAtMs = -1_000_000;
 let lastTitleExitOrLoadMs = -1_000_000;
 let wasOnTitle = false;
+let lastObservedPlayerState: ObservedPlayerState | null = null;
+let trapToastSeq = 0;
+const recentTrapByInstance = new Map<string, number>();
 const lastBaseGrantByActor = new Map<
   string,
   { amount: number; atMs: number; toastKey: string; coalescedBase: number }
@@ -162,7 +175,10 @@ const recentDungeonGrantAtMs = new Map<string, number>();
 const recentGenericDungeonGrantAtMs = new Map<string, number>();
 const pendingKeyRingSmallKeySuppress = new Set<string>();
 const recentApToastByActor = new Map<string, { key: string; atMs: number }>();
-const recentInGameToastByActor = new Map<string, { key: string; title: string; visual: ItemVisual; atMs: number }>();
+const recentInGameToastByActor = new Map<
+  string,
+  { key: string; title: string; visual: ItemVisual; atMs: number; origin?: "grant" | "poll"; rawActor?: string }
+>();
 
 const RUPEE_DENOMINATIONS: { readonly [actor: string]: { readonly name: string; readonly amount: number } } = {
   Obj_Rupee_Green: { name: "Green Rupee", amount: 1 },
@@ -217,6 +233,83 @@ function isWalletFull(): boolean {
     typeof p?.maxRupees === "number" && Number.isFinite(p.maxRupees) && p.maxRupees > 0 ? p.maxRupees : 0;
   const maxRupees = reportedCap > 0 && reportedCap < ownedCap ? reportedCap : ownedCap;
   return maxRupees > 0 && rupees >= maxRupees;
+}
+
+function captureObservedPlayerState(): ObservedPlayerState {
+  const p = has("player.state") ? readPlayerState() : null;
+  const life =
+    typeof p?.life === "number" && Number.isFinite(p.life)
+      ? p.life
+      : (readNumericFlag("PlayerStatus.Life") ?? 0);
+  const maxLife =
+    typeof p?.maxLife === "number" && Number.isFinite(p.maxLife)
+      ? p.maxLife
+      : (readNumericFlag("PlayerStatus.MaxLife") ?? 0);
+  const mp = readNumericFlag("PlayerStatus.MP") ?? 0;
+  const maxMp = readNumericFlag("PlayerStatus.MPMax") ?? 0;
+  return {
+    life,
+    maxLife,
+    mp,
+    maxMp,
+    walletFull: isWalletFull(),
+  };
+}
+
+function smallKeyDedupKeyForKeyRing(canonical: string): string {
+  const krKey = resolveCanonicalDedupKey(canonical);
+  const suffix = krKey.startsWith("Item_KeyRing_") ? krKey.slice("Item_KeyRing_".length) : canonical.slice("Item_KeyRing_".length);
+  return `Item_Dungeon_SmallKey_${suffix}`;
+}
+
+function showTrapToast(rawActor: string, canonical: string, seedActors: SeedActorMap, present: number): void {
+  const instanceKey = rawActor !== canonical ? rawActor : canonical;
+  const lastAt = recentTrapByInstance.get(instanceKey);
+  if (lastAt !== undefined && present - lastAt <= TRAP_SAME_INSTANCE_DEDUPE_MS) {
+    return;
+  }
+  recentTrapByInstance.set(instanceKey, present);
+  trapToastSeq += 1;
+  const title = resolveItemLabel(rawActor, 1, seedActors);
+  const visual = resolveItemVisual(rawActor, seedActors);
+  const key = `trap:${canonical}:${trapToastSeq}`;
+  showRichToast({
+    key,
+    title,
+    subtitle: "Fake item trap",
+    visual,
+  });
+  recordRecentInGameToast(canonical, { key, title, visual, atMs: present, origin: "grant", rawActor });
+}
+
+function showCoalescedGoldTokenToast(
+  rawActor: string,
+  count: number,
+  seedActors: SeedActorMap,
+  present: number,
+  origin: "grant" | "poll",
+  allowCoalesce: boolean,
+): void {
+  const key = "pickup:token_gold";
+  const active = getActiveToastByKey(key);
+  const canCoalesce = Boolean(
+    allowCoalesce &&
+      active &&
+      (active.coalescedTotal ?? 0) > 0 &&
+      present - active.updatedAtMs <= COALESCE_WINDOW_MS,
+  );
+  const coalescedBase = canCoalesce ? (active?.coalescedTotal ?? 0) : 0;
+  const total = coalescedBase + Math.max(1, count);
+  const title = total === 1 ? "Gold Skulltula Token" : `+${total} Gold Skulltula Tokens`;
+  const visual = resolveItemVisual(rawActor, seedActors);
+  showRichToast({
+    key,
+    title,
+    visual,
+    coalescedTotal: total,
+  });
+  recordRecentInGameToast("Item_Token_Gold", { key, title, visual, atMs: present, origin, rawActor });
+  recordRecentInGameToast("Obj_Token_Gold", { key, title, visual, atMs: present, origin, rawActor });
 }
 
 function showNothingToast(seedActors: SeedActorMap, present: number): void {
@@ -614,12 +707,15 @@ function handleBridgeToast(toast: BridgeToastEntry): void {
       latchUniqueToast(dedupKey);
     } else if (canonical.startsWith("Item_KeyRing_")) {
       latchUniqueToast(canonical);
-      pendingKeyRingSmallKeySuppress.add(dedupKey);
+      pendingKeyRingSmallKeySuppress.add(smallKeyDedupKeyForKeyRing(canonical));
     }
   }
 }
 
-function recordRecentInGameToast(canonical: string, entry: { key: string; title: string; visual: ItemVisual; atMs: number }): void {
+function recordRecentInGameToast(
+  canonical: string,
+  entry: { key: string; title: string; visual: ItemVisual; atMs: number; origin?: "grant" | "poll"; rawActor?: string },
+): void {
   recentInGameToastByActor.set(canonical, entry);
   const dedupKey = resolveCanonicalDedupKey(canonical);
   if (dedupKey !== canonical) {
@@ -728,44 +824,22 @@ function handleInventoryDeltas(deltas: readonly InventoryDelta[]): void {
     }
 
     // Rando.Check.<hex> deltas for minor rewards (Rupees / Ammo / Recovery):
-    // repeatable_adapter sets Rando.Check.<hex> on spawn for minor rewards, so when Link's wallet
-    // is NOT full, items.granted will fire when Link touches the pickup (skip here to avoid double-toast).
-    // When Link's wallet IS full, PouchMgr::add returns false and items.granted never fires, so toast here!
+    // repeatable_adapter sets Rando.Check.<hex> on frame 0 when the drop spawns (pot/crate break),
+    // BEFORE Link walks over the item. Never fire an item toast on container break; floor pickup
+    // fires items.granted ("pickedUp"), which handles both normal and full/blocked subtitles.
     if (d.source === "check") {
       if (actor === "Item_Rando_Nothing") {
         showNothingToast(seedActors, present);
         continue;
       }
-      if (isRupeeActor(actor)) {
-        if (!isWalletFull()) {
-          continue;
-        }
-        const recentRupeeAt = lastRealMinorGrantAtMs.get("rupee");
-        if (recentRupeeAt !== undefined && present - recentRupeeAt <= 1000) {
-          continue;
-        }
-        const recentBase = lastBaseGrantByActor.get("Obj_Rupee_Green");
-        if (recentBase && present - recentBase.atMs <= BUNDLE_DEDUPE_WINDOW_MS) {
-          continue;
-        }
-        showWalletFullRupeeToast(rawActor, actor, seedActors);
+      if (isRupeeActor(actor) || resolveCoalesceGroup(actor) !== null || isMinorConsumableActor(actor)) {
         continue;
       }
-      const minorGroup = resolveCoalesceGroup(actor);
-      if (minorGroup !== null || isMinorConsumableActor(actor)) {
-        // Non-rupee minor ammo/magic/heart check: when Link lacks the required bag/meter
-        // or is already full, PouchMgr::add never fires items.granted — toast clearly here.
-        // When NOT blocked (or when a real grant just topped off this family), let items.granted win!
-        const recentFamilyAt = minorGroup ? lastRealMinorGrantAtMs.get(minorGroup.family) : undefined;
-        if (recentFamilyAt !== undefined && present - recentFamilyAt <= 1000) {
-          continue;
-        }
-        const blocked = minorPickupBlockedReason(actor);
-        if (blocked !== null) {
-          showBlockedMinorPickupToast(rawActor, actor, blocked, seedActors, present);
-        }
-        continue;
-      }
+    }
+
+    if (actor.startsWith("Item_Trap_")) {
+      showTrapToast(rawActor, actor, seedActors, present);
+      continue;
     }
 
     const dedupKey = resolveCanonicalDedupKey(actor);
@@ -775,12 +849,26 @@ function handleInventoryDeltas(deltas: readonly InventoryDelta[]): void {
     if (actor.startsWith("Item_KeyRing_") && hasLatchedUniqueToast(actor)) {
       continue;
     }
+    const isUnique = isNonStackableUniqueItem(actor, dedupKey);
     const recentInGame = recentInGameToastByActor.get(actor) ?? recentInGameToastByActor.get(dedupKey);
-    if (recentInGame && present - recentInGame.atMs <= dedupeWindowMs) {
-      continue;
+    if (recentInGame) {
+      if (isUnique) {
+        if (present - recentInGame.atMs <= dedupeWindowMs) {
+          continue;
+        }
+      } else if (d.source === "held" || d.source === "dungeon") {
+        if (recentInGame.origin === "grant" && present - recentInGame.atMs <= STACKABLE_POLL_DEDUPE_WINDOW_MS) {
+          continue;
+        }
+      } else if (
+        present - recentInGame.atMs <= STACKABLE_POLL_DEDUPE_WINDOW_MS &&
+        (!recentInGame.rawActor || recentInGame.rawActor === rawActor)
+      ) {
+        continue;
+      }
     }
     const recentAp = recentApToastByActor.get(actor) ?? recentApToastByActor.get(dedupKey);
-    if (recentAp && present - recentAp.atMs <= Math.max(AP_DEDUPE_WINDOW_MS, dedupeWindowMs)) {
+    if (recentAp && present - recentAp.atMs <= Math.max(AP_DEDUPE_WINDOW_MS, isUnique ? dedupeWindowMs : STACKABLE_POLL_DEDUPE_WINDOW_MS)) {
       continue;
     }
 
@@ -802,21 +890,17 @@ function handleInventoryDeltas(deltas: readonly InventoryDelta[]): void {
       const visual = resolveItemVisual(actor, seedActors);
       const key = `grant:${dedupKey}`;
       showRichToast({ key, title, visual });
-      recordRecentInGameToast(actor, { key, title, visual, atMs: present });
+      recordRecentInGameToast(actor, { key, title, visual, atMs: present, origin: "poll", rawActor });
       continue;
     }
 
-    if (actor.startsWith("Item_Trap_")) {
-      const title = resolveItemLabel(actor, 1, seedActors);
-      const visual = resolveItemVisual(actor, seedActors);
-      const key = `trap:${actor}:${Math.floor(present / 1000)}`;
-      showRichToast({ key, title, subtitle: "Fake item trap", visual });
-      recordRecentInGameToast(actor, { key, title, visual, atMs: present });
+    if (actor === "Item_Token_Gold" || actor === "Obj_Token_Gold") {
+      showCoalescedGoldTokenToast(rawActor, d.delta, seedActors, present, "poll", true);
       continue;
     }
 
     if (actor.startsWith("Item_KeyRing_")) {
-      pendingKeyRingSmallKeySuppress.add(dedupKey);
+      pendingKeyRingSmallKeySuppress.add(smallKeyDedupKeyForKeyRing(actor));
     }
     recordDungeonGrantFamily(actor, present);
 
@@ -832,7 +916,7 @@ function handleInventoryDeltas(deltas: readonly InventoryDelta[]): void {
         visual,
         seconds: Math.max(currentToastDurationSeconds(), 5.2),
       });
-      recordRecentInGameToast(actor, { key: toastKey, title, visual, atMs: present });
+      recordRecentInGameToast(actor, { key: toastKey, title, visual, atMs: present, origin: "poll", rawActor });
       continue;
     }
 
@@ -841,7 +925,7 @@ function handleInventoryDeltas(deltas: readonly InventoryDelta[]): void {
     const subtitle = actor.startsWith("Item_Melody_") ? "Ocarina melody learned" : undefined;
     const toastKey = `grant:${dedupKey}`;
     showRichToast({ key: toastKey, title: label, subtitle, visual });
-    recordRecentInGameToast(actor, { key: toastKey, title: label, visual, atMs: present });
+    recordRecentInGameToast(actor, { key: toastKey, title: label, visual, atMs: present, origin: "poll", rawActor });
   }
 }
 
@@ -887,20 +971,7 @@ function handleItemGrantedToast(e: {
 
   // Ice Traps / Fake Items: never pollute dungeon/item trackers; always toast clearly as Ice Trap
   if (canonical.startsWith("Item_Trap_")) {
-    const recentTrap = recentInGameToastByActor.get(canonical);
-    if (recentTrap && present - recentTrap.atMs <= 1000) {
-      return;
-    }
-    const label = resolveItemLabel(rawItem, 1, seedActors);
-    const visual = resolveItemVisual(rawItem, seedActors);
-    const toastKey = `trap:${canonical}:${Math.floor(present / 1000)}`;
-    showRichToast({
-      key: toastKey,
-      title: label,
-      subtitle: "Fake item trap",
-      visual,
-    });
-    recordRecentInGameToast(canonical, { key: toastKey, title: label, visual, atMs: present });
+    showTrapToast(rawItem, canonical, seedActors, present);
     return;
   }
 
@@ -922,7 +993,7 @@ function handleItemGrantedToast(e: {
   }
 
   if (canonical.startsWith("Item_KeyRing_")) {
-    pendingKeyRingSmallKeySuppress.add(dedupKey);
+    pendingKeyRingSmallKeySuppress.add(smallKeyDedupKeyForKeyRing(canonical));
   }
   recordDungeonGrantFamily(canonical, present);
 
@@ -1105,8 +1176,64 @@ function handleItemGrantedToast(e: {
             coalescedTotal: total,
           });
         }
+      } else if (e.count > pendingCredit.amount) {
+        const group = resolveCoalesceGroup(pendingCredit.canonical);
+        if (group) {
+          const total = pendingCredit.coalescedBase + e.count;
+          const unit = total === 1 ? group.unitSingular : group.unitPlural;
+          showRichToast({
+            key: pendingCredit.toastKey,
+            title: `+${total} ${unit}`,
+            visual: resolveItemVisual(pendingCredit.rawItem, seedActors),
+            coalescedTotal: total,
+          });
+        }
       }
       return;
+    }
+  }
+
+  // Non-bundle floor pickups (1 Rupee, Recovery Heart, Magic Jars) still emit items.granted ("pickedUp")
+  // when Link walks over them at full HP/MP/Wallet or with 0 Magic Meter; check pre-grant player state
+  // so healing 8 -> 12 HP toasts "+1 Recovery Heart" while walking over a heart already at 12/12 toasts "Health full".
+  if (e.reason === "pickedUp" && !unwrapped.isBundleContainer) {
+    if (
+      canonical === "Obj_Rupee_Green" &&
+      e.count === 1 &&
+      rawItem !== "Obj_Rupee_Green" &&
+      isWalletFull() &&
+      (lastObservedPlayerState === null || lastObservedPlayerState.walletFull)
+    ) {
+      showWalletFullRupeeToast(rawItem, canonical, seedActors);
+      return;
+    }
+    if (canonical === "Obj_Heart" || canonical === "Item_Heart") {
+      const heartBlocked = minorPickupBlockedReason(canonical);
+      const wasAlreadyFull =
+        lastObservedPlayerState === null ||
+        (lastObservedPlayerState.maxLife > 0 && lastObservedPlayerState.life >= lastObservedPlayerState.maxLife);
+      if (heartBlocked === "Health full" && wasAlreadyFull) {
+        showBlockedMinorPickupToast(rawItem, canonical, heartBlocked, seedActors, present);
+        return;
+      }
+    }
+    if (
+      canonical === "Obj_MagicJar_Small" ||
+      canonical === "Obj_MagicJar_Large" ||
+      canonical.startsWith("Item_MagicJar_")
+    ) {
+      const magicBlocked = minorPickupBlockedReason(canonical);
+      if (magicBlocked === "No Magic Meter") {
+        showBlockedMinorPickupToast(rawItem, canonical, magicBlocked, seedActors, present);
+        return;
+      }
+      const wasMagicFull =
+        lastObservedPlayerState === null ||
+        (lastObservedPlayerState.maxMp > 0 && lastObservedPlayerState.mp >= lastObservedPlayerState.maxMp);
+      if (magicBlocked === "Magic full" && wasMagicFull) {
+        showBlockedMinorPickupToast(rawItem, canonical, magicBlocked, seedActors, present);
+        return;
+      }
     }
   }
 
@@ -1145,6 +1272,11 @@ function handleItemGrantedToast(e: {
     return;
   }
 
+  if (canonical === "Item_Token_Gold" || canonical === "Obj_Token_Gold") {
+    showCoalescedGoldTokenToast(rawItem, e.count, seedActors, present, "grant", e.reason !== "event");
+    return;
+  }
+
   const label = resolveItemLabel(rawItem, e.count, seedActors).replace(/^Remake:\s+/i, "");
   const visual = resolveItemVisual(rawItem, seedActors);
   const subtitle =
@@ -1162,7 +1294,7 @@ function handleItemGrantedToast(e: {
     subtitle,
     visual,
   });
-  recordRecentInGameToast(canonical, { key: toastKey, title: label, visual, atMs: present });
+  recordRecentInGameToast(canonical, { key: toastKey, title: label, visual, atMs: present, origin: "grant", rawActor: rawItem });
 }
 
 export async function applyBridgeState(raw: unknown): Promise<void> {
@@ -1274,7 +1406,7 @@ export async function applyBridgeState(raw: unknown): Promise<void> {
             latchUniqueToast(dedupKey);
           } else if (canonical.startsWith("Item_KeyRing_")) {
             latchUniqueToast(canonical);
-            pendingKeyRingSmallKeySuppress.add(dedupKey);
+            pendingKeyRingSmallKeySuppress.add(smallKeyDedupKeyForKeyRing(canonical));
           }
         }
       } catch (err) {
@@ -1362,7 +1494,7 @@ export function startBridge(): void {
           seedActors[lowerHash] ??
           seedActors[bareHex] ??
           seedActors[paddedHex];
-        if (mapped?.actor) {
+        if (mapped?.actor && !mapped.actor.endsWith("_GS")) {
           const unwrapped = unwrapDerivedActor(mapped.actor, seedActors);
           const canonical = unwrapped.canonical;
           const present = now();
@@ -1378,14 +1510,7 @@ export function startBridge(): void {
               showWalletFullRupeeToast(mapped.actor, canonical, seedActors);
             }
           } else if (canonical.startsWith("Item_Trap_")) {
-            const recentTrap = recentInGameToastByActor.get(canonical);
-            if (!recentTrap || present - recentTrap.atMs > 1000) {
-              const title = resolveItemLabel(mapped.actor, 1, seedActors);
-              const visual = resolveItemVisual(mapped.actor, seedActors);
-              const toastKey = `trap:${canonical}:${Math.floor(present / 1000)}`;
-              showRichToast({ key: toastKey, title, subtitle: "Fake item trap", visual });
-              recordRecentInGameToast(canonical, { key: toastKey, title, visual, atMs: present });
-            }
+            showTrapToast(mapped.actor, canonical, seedActors, present);
           } else if (canonical.startsWith("Item_Soul_") || canonical.startsWith("Item_Part_")) {
             const dedupKey = resolveCanonicalDedupKey(canonical);
             const recent = recentInGameToastByActor.get(canonical) ?? recentInGameToastByActor.get(dedupKey);
@@ -1394,7 +1519,7 @@ export function startBridge(): void {
               const visual = resolveItemVisual(mapped.actor, seedActors);
               const toastKey = `grant:${dedupKey}`;
               showRichToast({ key: toastKey, title, visual });
-              recordRecentInGameToast(canonical, { key: toastKey, title, visual, atMs: present });
+              recordRecentInGameToast(canonical, { key: toastKey, title, visual, atMs: present, origin: "grant", rawActor: mapped.actor });
             }
           } else {
             const blocked = minorPickupBlockedReason(canonical);
@@ -1416,6 +1541,7 @@ export function startBridge(): void {
       const deltas = refreshInventoryFromGame({ consume: true, force: true });
       handleItemGrantedToast(e);
       handleInventoryDeltas(deltas);
+      lastObservedPlayerState = captureObservedPlayerState();
       pushFeed("grant", `${e.count}x ${e.item} (${e.reason})`);
       emitEvent({
         type: "granted",
@@ -1457,6 +1583,10 @@ export function startBridge(): void {
         toast_duration_index: currentToastDurationIndex(),
       });
     }
+  });
+
+  every(0.05, () => {
+    lastObservedPlayerState = captureObservedPlayerState();
   });
 
   every(0.25, () => {
