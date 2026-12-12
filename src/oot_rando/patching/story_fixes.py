@@ -767,6 +767,66 @@ def sheik_temple_applied(gamedata_raw):
     return entry is not None and [[int(v) for v in s] for s in entry['Values']] == _sheik_temple_program()
 
 
+# --- Wild catchable bugs unlocked by ANY bottle (not only Empty / Bug / Letter) ----
+# In GameParameter/DropGlobalParam/Default.game__drop__DropGlobalParam.bgyml, wild
+# Animal_Insect drops (under rocks and grass) are gated on ScrubBusinessSeed_IsSellingBug
+# and replaced with Green Rupees when False. Vanilla BoolExp checks only IsGet.Item_Bottle,
+# IsGet.Item_Bottle_Bug, and IsGet.Item_Bottle_Letter — so filled bottles (Milk, Potions,
+# Fairy, Fish, Blue Fire, Poe, Big Poe) never unlock wild bug spawns even after emptying!
+BUG_DROP_UNLOCK_EXPRESSION = 'ScrubBusinessSeed_IsSellingBug'
+BUG_DROP_BOTTLE_FLAGS = (
+    'IsGet.Item_Bottle',
+    'IsGet.Item_Bottle_Bug',
+    'IsGet.Item_Bottle_Letter',
+    'IsGet.Item_Bottle_RedPotion',
+    'IsGet.Item_Bottle_GreenPotion',
+    'IsGet.Item_Bottle_BluePotion',
+    'IsGet.Item_Bottle_Milk',
+    'IsGet.Item_Bottle_Fairy',
+    'IsGet.Item_Bottle_Fish',
+    'IsGet.Item_Bottle_BlueFire',
+    'IsGet.Item_Bottle_Poe',
+    'IsGet.Item_Bottle_BigPoe',
+)
+
+
+def _bug_drop_program():
+    from oot_rando.patching.soul_adapter import murmur3
+    return [[0, murmur3(flag)] for flag in BUG_DROP_BOTTLE_FLAGS] + [[4]] * (len(BUG_DROP_BOTTLE_FLAGS) - 1)
+
+
+def bug_drop_expression(gamedata_raw):
+    """Extend ``ScrubBusinessSeed_IsSellingBug`` BoolExp to OR all 12 bottle ``IsGet.*`` flags."""
+    from oot_rando.patching.soul_adapter import murmur3
+    document = byml_codec.load(gamedata_raw)
+    data = document['root']['Data']
+    bools = {int(e['Hash']) for e in data.get('Bool', ()) if 'Hash' in e}
+    missing = [flag for flag in BUG_DROP_BOTTLE_FLAGS if murmur3(flag) not in bools]
+    if missing:
+        raise ValueError(f'Wild bug drop condition: bottle flag(s) missing from GameDataList: {missing}')
+    target_h = murmur3(BUG_DROP_UNLOCK_EXPRESSION)
+    entry = next((e for e in data.get('BoolExp', ()) if int(e.get('Hash', -1)) == target_h), None)
+    if entry is None:
+        raise ValueError(f'Wild bug drop condition: {BUG_DROP_UNLOCK_EXPRESSION} missing from BoolExp.')
+    op_type = type(entry['Values'][0][0]) if entry.get('Values') else byml_codec.U64
+    val_type = type(entry['Values'][0][1]) if entry.get('Values') and len(entry['Values'][0]) > 1 else byml_codec.U64
+    entry['Values'] = [
+        [op_type(step[0]), val_type(step[1])] if len(step) == 2 else [op_type(step[0])]
+        for step in _bug_drop_program()
+    ]
+    return byml_codec.dump(document), {
+        'expression': BUG_DROP_UNLOCK_EXPRESSION,
+        'bottle_flags': len(BUG_DROP_BOTTLE_FLAGS),
+    }
+
+
+def bug_drop_expression_applied(gamedata_raw):
+    from oot_rando.patching.soul_adapter import murmur3
+    entries = {int(e['Hash']): e for e in byml_codec.load(gamedata_raw)['root']['Data'].get('BoolExp', ())}
+    entry = entries.get(murmur3(BUG_DROP_UNLOCK_EXPRESSION))
+    return entry is not None and [[int(v) for v in s] for s in entry['Values']] == _bug_drop_program()
+
+
 def sheik_leaves_the_pedestal(raw):
     """``Market_Adult_Prefab_7f43``: the temple Sheik deleted on :data:`SHEIK_TEMPLE_GONE`.
 

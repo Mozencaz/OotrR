@@ -771,6 +771,8 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
             # its native invalid-condition is updated too.
             extra_raw[GAMEDATA], story['door_song_condition'] = story_fixes.door_song_condition(
                 extra_raw[GAMEDATA], rando_options.stored_value(settings.full, 'door_of_time_requirement'))
+            # Allow any bottle variant (including filled bottles) to unlock wild Animal_Insect drops.
+            extra_raw[GAMEDATA], story['bug_drop_condition'] = story_fixes.bug_drop_expression(extra_raw[GAMEDATA])
             for path, key, fix in story_fixes.scene_module_fixes():
                 extra_raw[path], story[key] = fix(extra_raw.get(path) or read(path))
             # World sensors can request NPC scenes even when their NPC is absent.
