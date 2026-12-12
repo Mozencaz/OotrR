@@ -43,7 +43,7 @@ def table(keys, size):
     return raw
 
 
-def game(pos=(12.5, 3.0, -40.25), rot=1.5, banc=b'LostWood/LostWood_Child'):
+def game(pos=(12.5, 3.0, -40.25), rot=1.5, banc=b'LostWood/LostWood_Child', origin=0xA0000000):
     memory = FakeMemory()
     memory.put(GAMEDATA_SLOT, struct.pack('<Q', HOLDER))
     memory.put(HOLDER, struct.pack('<Q', MANAGER))
@@ -51,7 +51,7 @@ def game(pos=(12.5, 3.0, -40.25), rot=1.5, banc=b'LostWood/LostWood_Child'):
     # Bools at +16 (must not be used), then one header per type
     types = {16: ([0x11111111], 24, None), 0x200: ([0x22222222, PLAYER_POS], 64, None),
              0x300: ([PLAYER_ROT], 40, None), 0x400: ([0x33333333, 0x44444444, CURRENT_BANC], 264, None)}
-    base = 0xA0000000
+    base = origin
     for offset, (keys, stride, _) in types.items():
         entries, hashes, size = base, base + 0x10000, 7
         base += 0x20000
@@ -130,6 +130,39 @@ class Live(unittest.TestCase):
         memory.put(GAMEDATA_SLOT, struct.pack('<Q', 0))
         with self.assertRaises(LiveUnavailable):
             LiveGameData(memory).where()
+
+    def test_boot_layout_is_not_kept(self):
+        # The process is up and the manager address is already fixed, but the position
+        # tables are not filled in yet (title screen, or the game still starting).
+        memory = FakeMemory()
+        memory.pid = 4
+        memory.put(GAMEDATA_SLOT, struct.pack('<Q', HOLDER))
+        memory.put(HOLDER, struct.pack('<Q', MANAGER))
+        memory.put(MANAGER, bytes(lm.HEADER_AREA))
+        data = LiveGameData(memory)
+        self.assertIsNone(data.where()['pos'])
+        self.assertIsNone(data.where()['map'])
+        self.assertIsNone(data._where_headers)
+        loaded = game()
+        loaded.pid = 4
+        memory.pieces = loaded.pieces
+        where = data.where()
+        self.assertEqual(where['map'], 'LostWood_Child')
+        self.assertEqual(where['pos'], (12.5, 3.0, -40.25))
+        self.assertIsNotNone(data._where_headers)
+
+    def test_relaunched_game_is_read_again(self):
+        # A new process can come back at the same manager address with its tables elsewhere.
+        memory = game()
+        memory.pid = 10
+        data = LiveGameData(memory)
+        self.assertEqual(data.where()['map'], 'LostWood_Child')
+        fresh = game(pos=(-2.0, 102.0, -9.5), banc=b'Graveyard/Graveyard_Child', origin=0xB0000000)
+        memory.pieces = fresh.pieces
+        memory.pid = 11
+        where = data.where()
+        self.assertEqual(where['map'], 'Graveyard_Child')
+        self.assertEqual(where['pos'], (-2.0, 102.0, -9.5))
 
 
 if __name__ == '__main__':

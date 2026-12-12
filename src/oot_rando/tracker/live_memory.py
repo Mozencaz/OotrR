@@ -1189,33 +1189,52 @@ class LiveGameData:
 
     def where(self):
         """Link's live position, facing and map (see :func:`parse_where`); LiveUnavailable when
-        the game cannot be read. Reads only."""
+        the game cannot be read. Reads only.
+
+        A layout read before Link is in the world is not kept. The map tracker calls this
+        again, so a game started after the tracker is already open still follows him."""
         try:
             self.memory.attach()
             holder = self.u64(getattr(self.memory, 'slot', GAMEDATA_SLOT))
             manager = self.u64(holder) if holder else 0
             if not manager:
                 raise LiveUnavailable('game data not loaded yet')
-            headers = getattr(self, '_where_headers', None)
-            if headers is None or headers[0] != manager:
-                headers = (manager, type_headers(self.memory.read(manager, HEADER_AREA)), {})
-                self._where_headers = headers
+            headers = self._location_headers(manager)
             values = {}
             for key, (stride, offset) in WHERE_ENTRIES.items():
                 place = self._where_entry(headers, key)
                 if place is not None:
                     values[key] = self.memory.read(place + offset, 64 if key == CURRENT_BANC else 12)
+            located = parse_where(values)
+            # The manager pointer is fixed for the life of the process, and the next launch
+            # can reuse that address with different tables. Remember the layout only once it
+            # locates Link; a look taken on the title screen must not stick for the session.
+            self._where_headers = headers if located.get('pos') is not None and located.get('map') else None
+            return located
         except LiveUnavailable:
+            self._where_headers = None
             self.memory.close()
             raise
         except OSError as error:
+            self._where_headers = None
             self.memory.close()
             raise LiveUnavailable(str(error)) from error
-        return parse_where(values)
+
+    def _location_headers(self, manager):
+        """(pid, manager, type headers, cache) for this process. A saved layout is reused only
+        for the same process and the same manager address."""
+        pid = getattr(self.memory, 'pid', None)
+        saved = getattr(self, '_where_headers', None)
+        if saved is not None and saved[0] == pid and saved[1] == manager:
+            return saved
+        return (pid, manager, type_headers(self.memory.read(manager, HEADER_AREA)), {})
 
     def _where_entry(self, headers, key, stride=None):
-        """Guest address of ``key``'s entry, found in the type whose table knows it (cached)."""
-        manager, found, cache = headers
+        """Guest address of ``key``'s entry, found in the type whose table knows it (cached).
+
+        A miss is not cached. The entry can appear when the game finishes loading, and the
+        manager address does not change when it does."""
+        _pid, _manager, found, cache = headers
         if key in cache:
             return cache[key]
         stride = stride or WHERE_ENTRIES[key][0]
@@ -1227,7 +1246,6 @@ class LiveGameData:
             if index is not None and index < count and offset != 16:   # +16: the Bools
                 cache[key] = entries + index * stride
                 return cache[key]
-        cache[key] = None
         return None
 
     def strings(self, keys):
@@ -1238,22 +1256,23 @@ class LiveGameData:
             manager = self.u64(holder) if holder else 0
             if not manager:
                 raise LiveUnavailable('game data not loaded yet')
-            headers = getattr(self, '_where_headers', None)
-            if headers is None or headers[0] != manager:
-                headers = (manager, type_headers(self.memory.read(manager, HEADER_AREA)), {})
-                self._where_headers = headers
+            # Do not publish this layout. where() is what decides it locates Link; a string
+            # read during boot must not become the session's cached tables.
+            headers = self._location_headers(manager)
             result = {}
             for key in keys:
                 place = self._where_entry(headers, key, STRING64_ENTRY[0])
                 raw = self.memory.read(place + STRING64_ENTRY[1], 64) if place is not None else None
                 result[key] = raw.split(b'\0', 1)[0].decode('utf-8', 'replace') if raw is not None else None
+            return result
         except LiveUnavailable:
+            self._where_headers = None
             self.memory.close()
             raise
         except OSError as error:
+            self._where_headers = None
             self.memory.close()
             raise LiveUnavailable(str(error)) from error
-        return result
 
     def _string_table(self, manager, mgr_offset, entry_size, val_offset, *, max_len=64, probe=None, header=None, raw_pair=None):
         if header is not None:
