@@ -36,7 +36,13 @@ from typing import Iterable
 from oot_rando.formats.evfl_tools import links_to, next_events, params_by_event, parse_flow
 from oot_rando.formats.inspect_resources import Byml
 from oot_rando.patching.event_patch import GAMEDATA_ACTOR_PARAMS
-from oot_rando.patching.qol_patches import AREA_PRESENTATIONS, DIALOGUE_ACTIONS, LINK_HOUSE_EXIT, SKIP_FADE_IN_PARAMS
+from oot_rando.patching.qol_patches import (
+    AREA_PRESENTATIONS,
+    DIALOGUE_ACTIONS,
+    GERUDO_VALLEY_HORSE_JUMPS,
+    LINK_HOUSE_EXIT,
+    SKIP_FADE_IN_PARAMS,
+)
 
 FLOW_PREFIX = 'Event/EventFlow/'
 FLOW_SUFFIX = '.bfevfl.zs'
@@ -433,9 +439,9 @@ def patch_flow(
     from evfl.util import make_index, make_rindex
 
     base_name = name.removesuffix('.110')
-    # The real door requests this flow on interaction. Keep its blocking animation,
-    # the door-flag polling loop and the Dm_Kokiri_0050 handoff (with its own fade).
-    if base_name == LINK_HOUSE_EXIT:
+    # Physical traversal flows (Link's House exit door and Gerudo Valley's root-motion Epona
+    # bridge jumps) have no destination warp of their own and must run natively in full.
+    if base_name == LINK_HOUSE_EXIT or base_name in GERUDO_VALLEY_HORSE_JUMPS:
         return raw, None
 
     try:
