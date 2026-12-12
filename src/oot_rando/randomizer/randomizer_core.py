@@ -76,7 +76,7 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.43'  # Keep Gerudo Valley Epona bridge-jump root-motion flows intact under cutscene skips.
+GENERATOR_VERSION = '0.12.44'  # GTG Toilet Chest takes AP's rule; Redead grottos share one rule with the Hammer.
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 ADULT_MAP = MAP.replace('_Child_', '_Adult_')
 # The amiibo menu: given by Kaepora's first field arrival, now never played

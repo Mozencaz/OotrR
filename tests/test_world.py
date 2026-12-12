@@ -22,7 +22,7 @@ class WorldTests(unittest.TestCase):
         # Team tracker logic sheet (02/12): GV/Kak/HF/Graveyard chests, DT, GS rules.
         # Free scarecrow (03/12): helper can_call_scarecrow, the Ocarina alone with the option.
         # Change this value on purpose only, when the logic files change.
-        self.assertEqual(self.world.fingerprint(), '25e02ba765b104dd61aba05d9a14caab32844bacb738fcf392460cb18adfd092')
+        self.assertEqual(self.world.fingerprint(), '51916ab7da42273c9384d17c7dd283f607cd92f41c5dff73e6d5bffe14124840')
 
     def test_tables_and_regions(self):
         self.assertEqual(len(self.world.location_table), 1707)
@@ -42,6 +42,23 @@ class WorldTests(unittest.TestCase):
         self.assertEqual(world_module.REMAKE_LOCATION_REGIONS['LW Near Shortcuts Grotto Chest'],
                          ('LW Near Shortcuts Grotto', 'Lost Woods'))
         self.assertTrue((PACKAGE / 'world' / 'LICENSE-archipelago-oot.txt').is_file())
+
+    def test_redead_grottos_share_one_rule_and_gtg_toilet_takes_aps(self):
+        # Ryan 12/12: the Hammer kills Redeads (Bombs stay out); the GTG chest above the
+        # water room takes AP's Underwater Silver Rupee Chest rule, in the Lava Room only.
+        weapons = ("has_adult_sword or can_use(Sticks) or can_use(Kokiri_Sword) or can_use(Dins_Fire)"
+                   " or can_use(Megaton_Hammer)")
+        events = self.world.remake['events']
+        # The team's event owns the chest (remake_world.CHEST_RULE_EVENTS); OOTRR's copy matches.
+        from oot_rando.game.remake_world import CHEST_RULE_EVENTS
+        self.assertEqual(CHEST_RULE_EVENTS['HyruleField#5755485285664292988'], 'HF Redead Grotto')
+        for event in ('HF Redead Grotto', 'HF Redead Grotto Near Kak Reach'):
+            self.assertEqual(events['Hyrule Field'][event], f'can_open_storm_grotto and ({weapons})')
+        self.assertEqual(self.world.remake['location_rules']['Kak Redead Grotto Chest'], weapons)
+        regions = [r for r, e in events.items() if 'GTG Toilet Chest Reach' in e]
+        self.assertEqual(regions, ['Gerudo Training Ground Lava Room'])
+        self.assertNotIn('is_adult or Kokiri_Sword',
+                         events['Gerudo Training Ground Lava Room']['GTG Toilet Chest Reach'])
 
     def test_grottos_need_no_stone_of_agony(self):
         # The remake's grottos are in plain sight (Ryan, 11/12; OOTRR's default too).
