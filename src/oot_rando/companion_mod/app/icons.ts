@@ -933,7 +933,7 @@ const POUCH_LABELS: { readonly [actor: string]: string } = {
   "Item_Quiver_Small": "Quiver",
   "Item_Scale_Gold": "Golden Scale",
   "Item_Scale_Silver": "Silver Scale",
-  "Item_ScrubBusinessSeed": "Deku Seeds",
+  "Item_ScrubBusinessSeed": "Scrub Seed",
   "Item_StickBag_Large": "Biggest Deku-Stick Bag",
   "Item_StickBag_Medium": "Bigger Deku-Stick Bag",
   "Item_StickBag_Small": "Deku-Stick Bag",
@@ -1289,7 +1289,12 @@ export function resolveCoalesceGroup(canonical: string): CoalesceSpec | null {
       visualForTotal: () => ({ kind: "image", src: "images/Heart_Recovery.png" }),
     };
   }
-  if (canonical === "Obj_MagicJar_Small" || canonical === "Tbox_MagicJar_Small" || canonical === "Shop_MagicJar_Small") {
+  if (
+    canonical === "Obj_MagicJar_Small" ||
+    canonical === "Tbox_MagicJar_Small" ||
+    canonical === "Shop_MagicJar_Small" ||
+    canonical === "Item_MagicJar_Small"
+  ) {
     return {
       family: "magic_small",
       unitSingular: "Small Magic Jar",
@@ -1297,7 +1302,12 @@ export function resolveCoalesceGroup(canonical: string): CoalesceSpec | null {
       visualForTotal: () => ({ kind: "image", src: "images/Magic_Small.png" }),
     };
   }
-  if (canonical === "Obj_MagicJar_Large" || canonical === "Tbox_MagicJar_Large" || canonical === "Shop_MagicJar_Large") {
+  if (
+    canonical === "Obj_MagicJar_Large" ||
+    canonical === "Tbox_MagicJar_Large" ||
+    canonical === "Shop_MagicJar_Large" ||
+    canonical === "Item_MagicJar_Large"
+  ) {
     return {
       family: "magic_large",
       unitSingular: "Large Magic Jar",
@@ -1322,6 +1332,7 @@ export function resolveCoalesceGroup(canonical: string): CoalesceSpec | null {
     canonical === "Item_Bomb" ||
     canonical === "Obj_Bomb" ||
     canonical.startsWith("Item_BombBundle_") ||
+    canonical.startsWith("TBox_Bomb") ||
     canonical.startsWith("Shop_BombBundle_")
   ) {
     return {
@@ -1349,13 +1360,21 @@ export function resolveCoalesceGroup(canonical: string): CoalesceSpec | null {
     canonical === "Item_DekuSeed" ||
     canonical === "Obj_DekuSeed" ||
     canonical === "TBox_DekuSeedBundle" ||
-    canonical.startsWith("Shop_DekuSeedBundle_") ||
-    canonical.endsWith("ScrubBusinessSeed")
+    canonical.startsWith("Obj_DekuSeedBundle_") ||
+    canonical.startsWith("Shop_DekuSeedBundle_")
   ) {
     return {
       family: "seeds",
       unitSingular: "Deku Seed",
       unitPlural: "Deku Seeds",
+      visualForTotal: () => ({ kind: "bntx", item: "Item_DekuSeed" }),
+    };
+  }
+  if (canonical.endsWith("ScrubBusinessSeed")) {
+    return {
+      family: "scrub_seeds",
+      unitSingular: "Scrub Seed",
+      unitPlural: "Scrub Seeds",
       visualForTotal: () => ({ kind: "bntx", item: "Item_DekuSeed" }),
     };
   }

@@ -265,7 +265,7 @@ _STONE_OF_FIRE_COMPLETE_VAL = 1275749364
 _STONE_OF_FIRE_EXP_BOOL = 2466661925
 _GOT_BLUE_FIRE_BOOL = 1406867110
 
-_REPEATABLE_TAGS = ("#pots#", "#crates#", "#bushes#", "#rocks#", "#beehives#", "#trees#")
+_REPEATABLE_TAGS = ("#pots#", "#crates#", "#bushes#", "#rocks#", "#beehives#", "#trees#", "#signs#")
 _MINOR_REPEATABLE_EXACT = frozenset((
     "Recovery Heart", "Magic Jar", "Large Magic Jar", "Small Magic Jar", "Scrub Seed", "Nothing",
     "Remake: Magic Jar", "Remake: Small Magic Jar", "Remake: Scrub Seed", "Remake: Nothing",

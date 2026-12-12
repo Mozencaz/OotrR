@@ -1866,7 +1866,8 @@ class LogicDebuggerEngine:
                     self._pending_shop_purchase = None
                     self._recent_shop_spend = None
                 elif (
-                    self._recent_shop_spend is not None
+                    cat == "scrub"
+                    and self._recent_shop_spend is not None
                     and (now_mono - self._recent_shop_spend[0]) <= 12.0
                     and self._recent_shop_spend[1] == new_banc
                 ):
@@ -2015,7 +2016,8 @@ class LogicDebuggerEngine:
                     # Business Scrubs are tracked via Rando.Check.<hex> (scrub#...), not their actor bool64.
                     # Suppress misleading "[VANILLA SCRUBS] ... vanilla_unshuffled" when scrubs are shuffled here.
                     if ae.category in ("scrub", "scrubs") and any(
-                        cid_k.startswith("scrub#") for cid_k in self.index.shops_by_id
+                        cid_k.startswith("scrub#") and sh.randomized
+                        for cid_k, sh in self.index.shops_by_id.items()
                     ):
                         continue
                     if ae.category in _ENV_CATEGORIES:
@@ -2112,7 +2114,8 @@ class LogicDebuggerEngine:
                     bought_lbl = f" for {', '.join(recent_gain)}" if recent_gain else " (repeatable/vanilla refill or scrub)"
                     if recent_gain:
                         self._recent_inventory_gain = None
-                    self._recent_shop_spend = (now_mono, new_banc, spent, prev_rupees)
+                    elif any(a["category"] == "scrub" for a in near_shop):
+                        self._recent_shop_spend = (now_mono, new_banc, spent, prev_rupees)
                     self._record_event(
                         kind="SHOP",
                         severity="INFO",
