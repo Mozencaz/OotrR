@@ -165,8 +165,14 @@ OPTION_TIPS = {
                      'there; the letter is no longer delivered for a bottle.',
     'gerudo_fortress': 'Four carpenters: free the four carpenters to get the Gerudo Membership Card, as in the '
                        'vanilla game. One carpenter: the first one freed, in any cell, ends the fortress and '
-                       'gives the rescue reward, freeing the remaining carpenters and opening all cells.',
-    'open_gerudo_valley_bridge': 'The broken bridge of Gerudo Valley is repaired from the start: adult Link '
+                       'gives the rescue reward, frees the remaining carpenters and opens all cells (the keys of '
+                       'the thieves not yet defeated lie in their cells). '
+                       'To be confirmed in game.',
+    'free_epona': 'Adult Link can call Epona with Epona\'s Song anywhere riding is allowed, without visiting '
+                  'Lon Lon Ranch or winning the race. The first song makes her his horse (you only hear her '
+                  'neigh); play it again and she comes. Logic counts Epona as soon as adult Link has the '
+                  'Ocarina and Epona\'s Song.',
+    'open_gerudo_valley_bridge': 'The broken bridge of Gerudo Valley is repaired from the start: the adult '
                                  'crosses it on foot without Epona or the Longshot. The carpenters stay in their '
                                  'cells and the rescue still gives the Gerudo Membership Card.',
     'shuffle_chests': 'On: every chest of the game (big and small, major items included) gets an item of the '
@@ -304,7 +310,7 @@ OPTION_TIPS = {
 # A visible option missing here is shown at the end, in a card named after its tab.
 SETTING_GROUPS = (
     ('Open world', 'Zones and quests open from the start.',
-     ['game:open_forest', 'starting_age', 'open_kakariko', 'open_door_of_time', 'door_of_time_requirement', 'spiritual_stones', 'zora_fountain', 'gerudo_fortress',
+     ['game:open_forest', 'starting_age', 'open_kakariko', 'free_epona', 'open_door_of_time', 'door_of_time_requirement', 'spiritual_stones', 'zora_fountain', 'gerudo_fortress',
       'open_gerudo_valley_bridge', 'skip_child_zelda']),
     ('Goal', 'What opens the way to Ganon.',
      ['bridge', 'bridge_stones', 'bridge_medallions', 'bridge_rewards', 'bridge_tokens', 'bridge_hearts',
