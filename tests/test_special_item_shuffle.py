@@ -34,6 +34,13 @@ class Planning(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.flow_paths(options, set())
 
+    def test_adult_start_without_kokiri_shuffle_requires_era_replacement(self):
+        options = {'starting_age': 'adult', 'shuffle_kokiri_sword': False}
+        path = s.FLOWS[2]
+        update = path.replace('.bfevfl.zs', '.110.bfevfl.zs')
+        self.assertEqual(s.flow_paths(options), (path,))
+        self.assertEqual(s.flow_paths(options, {path, update}), (path, update))
+
 
 @unittest.skipUnless(NUP, 'OOT_NUP not set')
 class NativeFlows(unittest.TestCase):

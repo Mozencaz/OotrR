@@ -98,10 +98,12 @@ class AmmoRefillNupTests(unittest.TestCase):
             records = ammo_refills.apply(existing, generated, read)
             self.assertTrue(set(ammo_refills.NATIVE_PACKS) <= set(records))
             self.assertIn(ammo_refills.GLOBAL_AI_PACK, records)
+            self.assertIn(ammo_refills.POUCH_SYSTEM_PACK, records)
             self.assertIn(ammo_refills.TABLE, records)
             for path in ammo_refills.NATIVE_PACKS:
                 self.assertEqual(ammo_refills.patch_pack(existing[path])[1], [])
             self.assertEqual(ammo_refills.patch_global_ai_pack(existing[ammo_refills.GLOBAL_AI_PACK])[1], [])
+            self.assertEqual(ammo_refills.patch_pouch_system_pack(existing[ammo_refills.POUCH_SYSTEM_PACK])[1], [])
             for path in ammo_refills.BUNDLE_BAG_NATIVE_PACKS:
                 files = sarc(existing[path])
                 for inner, want_bag in ammo_refills.BUNDLE_BAG_POUCH_PATHS.items():
@@ -158,6 +160,58 @@ class AmmoRefillNupTests(unittest.TestCase):
                 for owned in ('IsGet.Item_NutBag_Small', 'IsGet.Item_NutBag_Medium', 'IsGet.Item_NutBag_Large'):
                     self.assertEqual(run_expansion(nut_actor, {owned}), [], (nut_actor, owned))
             self.assertEqual(run_expansion('Obj_Rupee_Green', set()), [])
+
+            # Simulate OneShotSettingBagOnFirstGet.module.ainb inside PouchSystemActor.pack.zs
+            # (used by all chests and event grants via GetPouchContent.bfevfl.zs).
+            ps_files = sarc(existing[ammo_refills.POUCH_SYSTEM_PACK])
+            ps_doc = ainb.AINB.from_binary(ps_files[ammo_refills.POUCH_SYSTEM_BAG_AINB]).as_dict()
+            ps_nodes = {n['Node Index']: n for n in ps_doc['Nodes']}
+            ps_sel = next(n for n in ps_nodes.values() if n.get('Node Type') == 'Element_StringSelector')
+
+            def run_chest_bag(bundle_actor_name, owned_isget):
+                granted = []
+
+                def step(idx):
+                    node = ps_nodes[idx]
+                    ntype = node.get('Node Type')
+                    if ntype == 'Element_StringSelector':
+                        plugs = node['Plugs']['Child']
+                        match = next((p for p in plugs if p.get('Condition') == bundle_actor_name), None)
+                        if match is None:
+                            match = next(p for p in plugs if p.get('Is Default') is True)
+                        step(match['Node Index'])
+                    elif ntype == 'Element_BoolSelector':
+                        q = ps_nodes[node['Queries'][0]]
+                        self.assertEqual(q.get('Name'), 'QueryGetGameDataBool')
+                        parent = ps_nodes[q['Parameters']['Inputs']['Pointer'][0]['Node Index']]
+                        self.assertEqual(parent['Parameters']['Inputs']['String'][0]['Default Value'], 'IsGet')
+                        key = q['Parameters']['Inputs']['String'][0]['Default Value']
+                        branch = 'True' if key in owned_isget else 'False'
+                        nxt = next(p['Node Index'] for p in node['Plugs']['Child'] if p['Name'] == branch)
+                        step(nxt)
+                    elif node.get('Name') == 'OneShotAddOrRemovePouchContent':
+                        granted.append(
+                            next(p['Default Value'] for p in node['Parameters']['Inputs']['String'] if p['Name'] == 'Actor')
+                        )
+                    elif node.get('Name') == 'OneshotDoNothing':
+                        return
+                    else:
+                        self.fail(f'Unexpected PouchSystemActor node: {node}')
+
+                step(ps_sel['Node Index'])
+                return granted
+
+            # Bomb & Deku Seed chest refills must NEVER leak Bomb Bag / Bullet Bag.
+            self.assertEqual(run_chest_bag('Item_Bomb', set()), [])
+            self.assertEqual(run_chest_bag('Item_DekuSeed', set()), [])
+            # Stick & Nut chest refills unlock base Small bag only if no tier is owned.
+            self.assertEqual(run_chest_bag('Item_DekuStick', set()), [ammo_refills.STICK_BAG_ACTOR])
+            for owned in ('Item_StickBag_Small', 'Item_StickBag_Medium', 'Item_StickBag_Large'):
+                self.assertEqual(run_chest_bag('Item_DekuStick', {owned}), [], owned)
+            self.assertEqual(run_chest_bag('Item_DekuNut', set()), [ammo_refills.NUT_BAG_ACTOR])
+            for owned in ('Item_NutBag_Small', 'Item_NutBag_Medium', 'Item_NutBag_Large'):
+                self.assertEqual(run_chest_bag('Item_DekuNut', {owned}), [], owned)
+            self.assertEqual(run_chest_bag('Obj_Rupee_Green', set()), [])
         finally:
             nup.stream.close()
 

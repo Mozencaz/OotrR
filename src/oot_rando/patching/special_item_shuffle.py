@@ -24,6 +24,7 @@ def flow_paths(options, members=None):
     if options.get('shuffle_master_sword'):
         required = FLOWS
     elif (options.get('shuffle_kokiri_sword')
+          or options.get('starting_age') == 'adult'
           or 'Kokiri Sword' in (options.get('start_inventory_from_pool') or {})):
         required = (FLOWS[2],)
     else:
