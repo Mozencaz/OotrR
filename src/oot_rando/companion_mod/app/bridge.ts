@@ -501,8 +501,7 @@ function minorPickupBlockedReason(canonical: string): string | null {
     canonical === "Obj_DekuSeed" ||
     canonical === "TBox_DekuSeedBundle" ||
     canonical.startsWith("Obj_DekuSeedBundle_") ||
-    canonical.startsWith("Shop_DekuSeedBundle_") ||
-    canonical.endsWith("ScrubBusinessSeed")
+    canonical.startsWith("Shop_DekuSeedBundle_")
   ) {
     if (!ownsAnyActor(["Weapon_Range_SlingShot", "Item_Range_SlingShot"])) {
       return "No Fairy Slingshot";

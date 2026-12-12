@@ -211,11 +211,14 @@ def generate_markdown_report(
         bucket_samples = int(stats.get("bucket_samples", 0))
         if bucket_samples > 0:
             sample_n = bucket_samples
-            sample_lbl = (
-                f"`{arch_done:,}` Compiled Archetype Pools"
-                if cfg.get("backend") == "cuda_turbo" and arch_done > 0
-                else f"`{bucket_samples:,}` Exact CPU Seeds"
-            )
+            if cfg.get("backend") == "cuda_turbo" and arch_done > 0:
+                sample_lbl = (
+                    f"`{arch_done:,}` Compiled Archetype Pools"
+                    if bucket_samples == arch_done
+                    else f"`{bucket_samples:,}` Sampled Pools ({arch_done:,} Archetypes + {bucket_samples - arch_done:,} CPU Oracle)"
+                )
+            else:
+                sample_lbl = f"`{bucket_samples:,}` Exact CPU Seeds"
         else:
             sample_n = max(1, arch_done if (cfg.get("backend") == "cuda_turbo" and arch_done > 0) else cpu_done)
             sample_lbl = (
