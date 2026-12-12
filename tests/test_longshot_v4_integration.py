@@ -318,7 +318,7 @@ class SettingsTomlTurboATests(unittest.TestCase):
             parsed_remap = tomllib.loads(remapped_txt)
             self.assertEqual(parsed_remap["system/graphics"]["frame_rate"], 120)
             self.assertEqual(parsed_remap["system/interface"]["game_language"], "USen")
-            self.assertEqual(parsed_remap["lines"]["pad_a"], "-1")
+            self.assertEqual(parsed_remap["lines"]["pad_a"], -1)
             self.assertEqual(parsed_remap["lines"]["key_a"], f"{turbo_a.VIRTUAL_A},0")
             self.assertTrue(turbo_a.is_any_remapped(remapped_txt))
 
@@ -326,7 +326,7 @@ class SettingsTomlTurboATests(unittest.TestCase):
             healed_txt = stoml.read_text(encoding="utf-8")
             parsed_healed = tomllib.loads(healed_txt)
             self.assertEqual(parsed_healed["system/graphics"]["frame_rate"], 120)
-            self.assertEqual(parsed_healed["lines"]["pad_a"], "0")
+            self.assertEqual(parsed_healed["lines"]["pad_a"], 0)
             self.assertEqual(parsed_healed["lines"]["key_a"], "69,0")
             self.assertFalse(turbo_a.is_any_remapped(healed_txt))
 
