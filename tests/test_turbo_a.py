@@ -340,5 +340,38 @@ class EventStateTests(unittest.TestCase):
         self.assertFalse(live_memory.LiveEventState(Memory()).playing())
 
 
+class LongshotSettingsTomlTests(unittest.TestCase):
+    def test_set_bind_lines_writes_integer_pad_a_in_settings_toml(self):
+        src = '["system/controls"]\nkeyboard = "on"\n\n[lines]\npad_a = 1\nkey_a = "57,0"\npad_b = 0\n'
+        p = Path('/tmp/profile/settings/settings.toml')
+        remapped = turbo_a.set_bind_lines_for_path(p, src, {'pad_a': '-1', 'key_a': '48,0'})
+        self.assertIn('pad_a = -1\n', remapped)
+        self.assertNotIn('pad_a = "-1"', remapped)
+        self.assertIn('key_a = "48,0"\n', remapped)
+        restored = turbo_a.set_bind_lines_for_path(p, remapped, {'pad_a': '1', 'key_a': '57,0'})
+        self.assertIn('pad_a = 1\n', restored)
+        self.assertNotIn('pad_a = "1"', restored)
+
+    def test_keyboard_disabled_detection(self):
+        off_toml = '["system/controls"]\nlayout_preset = "nintendo"\nkeyboard = "off"\n'
+        on_toml = '["system/controls"]\nlayout_preset = "xbox"\nkeyboard = "on"\n'
+        auto_toml = '["system/controls"]\nlayout_preset = "nintendo"\nkeyboard = "auto"\n\n[lines]\npad_a = 1\npad_b = 0\n'
+        self.assertTrue(turbo_a._settings_toml_keyboard_disabled(off_toml))
+        self.assertFalse(turbo_a._settings_toml_keyboard_disabled(on_toml))
+        # keyboard = "auto" (Longshot default) must be promoted to "on" so virtual key A is not ignored
+        promoted = turbo_a._ensure_settings_toml_keyboard_on(auto_toml)
+        self.assertIn('keyboard = "on"', promoted)
+        # Explicit keyboard = "off" must NEVER be overwritten to "on"
+        self.assertEqual(turbo_a._ensure_settings_toml_keyboard_on(off_toml), off_toml)
+
+    def test_reconcile_player_binds_for_layout_avoids_pad_b_collision_and_sentinel_key(self):
+        xbox_toml = '["system/controls"]\nlayout_preset = "xbox"\n\n[lines]\npad_a = -1\npad_b = 1\n'
+        reconciled = turbo_a._reconcile_player_binds_for_layout(
+            xbox_toml, {'pad_a': '1', 'key_a': '57,0'}
+        )
+        self.assertEqual(reconciled['pad_a'], '0')
+        self.assertEqual(reconciled['key_a'], '69,0')
+
+
 if __name__ == '__main__':
     unittest.main()

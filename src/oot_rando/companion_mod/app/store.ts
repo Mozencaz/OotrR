@@ -141,7 +141,7 @@ interface KeptState {
 }
 
 const DEFAULT_SMITHING: SmithingSummary = { forged: 0, total: 0, materials: 0, blades: [] };
-export const MAX_VISIBLE_TOASTS = 3;
+export const MAX_VISIBLE_TOASTS = 5;
 
 const kept = dev.keep<KeptState>("impshot-companion-state", () => ({
   bridgeSeq: 0,

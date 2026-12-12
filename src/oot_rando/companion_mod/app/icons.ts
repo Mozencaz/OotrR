@@ -21,6 +21,7 @@ export type ItemVisual =
 export interface SeedActorEntry {
   readonly actor: string;
   readonly label?: string;
+  readonly source?: string;
 }
 
 export type SeedActorMap = { readonly [actor: string]: SeedActorEntry };
