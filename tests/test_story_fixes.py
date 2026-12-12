@@ -968,6 +968,45 @@ class GameFlows(unittest.TestCase):
             with self.subTest(key=key):
                 fix(self.module(path))
 
+    def test_bug_drop_expression_unlocks_for_any_bottle_nup(self):
+        from oot_rando.game.tracking_metadata import GAMEDATA
+        gd_raw = self.read(GAMEDATA)
+        self.assertFalse(s.bug_drop_expression_applied(gd_raw))
+        patched, report = s.bug_drop_expression(gd_raw)
+        self.assertTrue(s.bug_drop_expression_applied(patched))
+        self.assertEqual(report['expression'], s.BUG_DROP_UNLOCK_EXPRESSION)
+        self.assertEqual(report['bottle_flags'], 12)
+
+
+class BugDropExpressionUnitTests(unittest.TestCase):
+    def test_bug_drop_expression_synthetic_roundtrip(self):
+        from oot_rando.formats import byml_codec
+        from oot_rando.patching.soul_adapter import murmur3
+        doc = {
+            'endian': '<',
+            'version': 7,
+            'root': {
+                'Data': {
+                    'Bool': [{'Hash': byml_codec.U32(murmur3(f))} for f in s.BUG_DROP_BOTTLE_FLAGS],
+                    'BoolExp': [{
+                        'Hash': byml_codec.U32(murmur3(s.BUG_DROP_UNLOCK_EXPRESSION)),
+                        'ResetTypeValue': 0,
+                        'SaveFileIndex': -1,
+                        'Values': [
+                            [byml_codec.U64(0), byml_codec.U64(murmur3('IsGet.Item_Bottle'))],
+                            [byml_codec.U64(0), byml_codec.U64(murmur3('IsGet.Item_Bottle_Bug'))],
+                            [byml_codec.U64(4)],
+                        ],
+                    }],
+                },
+            },
+        }
+        raw = byml_codec.dump(doc)
+        self.assertFalse(s.bug_drop_expression_applied(raw))
+        patched, report = s.bug_drop_expression(raw)
+        self.assertTrue(s.bug_drop_expression_applied(patched))
+        self.assertEqual(report['bottle_flags'], 12)
+
 
 if __name__ == '__main__':
     unittest.main()
