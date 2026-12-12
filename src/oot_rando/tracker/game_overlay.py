@@ -602,6 +602,8 @@ class IconCache:
             for cand in (
                 resource('gui', 'icons') / f'{name}.png',
                 Path(__file__).resolve().parent.parent / 'gui' / 'icons' / f'{name}.png',
+                resource('companion_mod', 'images') / f'{name}.png',
+                Path(__file__).resolve().parent.parent / 'companion_mod' / 'images' / f'{name}.png',
             ):
                 if cand.is_file():
                     path = cand

@@ -525,7 +525,9 @@ class PlaytestBatchUnitTests(unittest.TestCase):
         # full-wallet/no-magic companion toasts).
         core_src = (Path(__file__).resolve().parents[1] / 'src/oot_rando/randomizer/randomizer_core.py').read_text(encoding='utf-8')
         self.assertNotIn('toast_minor_on_collect=bool(', core_src)
-        # Ensure all minor Rupee/Heart/Magic/Ammo first-pickup flags are suppressed.
+        # Ensure all 24 non-bag-granting minor Rupee/Heart/Magic/Ammo first-pickup flags
+        # are suppressed, while the 4 Deku Stick/Nut bag-granting flags stay unsuppressed.
+        self.assertEqual(len(item_toasts.FIRST_PICKUP_SUPPRESSED_FLAGS), 24)
         for fl in (
             'HavePlayedGetEvent.Obj_Heart',
             'HavePlayedGetEvent.Obj_MagicJar_Small',
@@ -534,11 +536,12 @@ class PlaytestBatchUnitTests(unittest.TestCase):
             'HavePlayedGetEvent.Obj_Rupee_Red',
             'HavePlayedGetEvent.Obj_Rupee_Purple',
             'HavePlayedGetEvent.Obj_Rupee_Gold',
-            'HavePlayedGetEvent.TBox_DekuNutBundle',
             'HavePlayedGetEvent.TBox_DekuSeedBundle',
             'HavePlayedGetEvent.Item_BombBundle_Small',
         ):
             self.assertIs(item_toasts.FIRST_PICKUP_SUPPRESSED_FLAGS.get(fl), True, fl)
+        for bag_fl in item_toasts.UNSUPPRESSED_BAG_GRANT_FLAGS:
+            self.assertNotIn(bag_fl, item_toasts.FIRST_PICKUP_SUPPRESSED_FLAGS, bag_fl)
 
     def test_can_cut_signs_is_aged_so_adult_sword_never_unlocks_child_signs(self):
         from oot_rando.game.extra_sources import _AGED_EVENTS

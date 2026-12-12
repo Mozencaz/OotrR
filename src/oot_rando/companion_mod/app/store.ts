@@ -171,7 +171,6 @@ let lastInventoryPollAtMs = -1_000_000;
 let lastLoadedSlot: number | null | undefined = undefined;
 const pendingInventoryDeltas: InventoryDelta[] = [];
 const knownPresentFlags = new Set<string>();
-const knownAbsentFlags = new Set<string>();
 const latchedUniqueToasts = new Set<string>();
 
 export function hasLatchedUniqueToast(key: string): boolean {
@@ -207,22 +206,37 @@ const BASE_WATCHED_ACTORS: readonly string[] = Array.from(
   ]),
 );
 let watchedActors: string[] = [...BASE_WATCHED_ACTORS];
-let watchedCheckFlags: { readonly flagName: string; readonly rawActor: string; readonly canonical: string }[] = [];
+let watchedCheckFlags: {
+  readonly checkKey: string;
+  readonly flagNames: readonly string[];
+  readonly rawActor: string;
+  readonly canonical: string;
+}[] = [];
 
 const RANDO_ONCE_RE = /^(?:Obj|Shop)_RandoOnce_([0-9a-fA-F]+)$/;
 
 function rebuildWatchedActors(seedActors: SeedActorMap): void {
   const combined = new Set<string>(BASE_WATCHED_ACTORS);
-  const checks: { readonly flagName: string; readonly rawActor: string; readonly canonical: string }[] = [];
+  const checks: {
+    readonly checkKey: string;
+    readonly flagNames: readonly string[];
+    readonly rawActor: string;
+    readonly canonical: string;
+  }[] = [];
   const seenCheckFlags = new Set<string>();
   for (const [rawKey, entry] of Object.entries(seedActors)) {
     const onceMatch = RANDO_ONCE_RE.exec(rawKey);
     if (onceMatch && entry?.actor) {
-      const flagName = `Rando.Check.${onceMatch[1]}`;
-      if (!seenCheckFlags.has(flagName)) {
-        seenCheckFlags.add(flagName);
+      const hex = onceMatch[1];
+      const checkKey = `Rando.Check.${hex}`;
+      if (!seenCheckFlags.has(checkKey)) {
+        seenCheckFlags.add(checkKey);
+        const flagNames = rawKey.startsWith("Obj_RandoOnce_")
+          ? [checkKey, `Rando.Seen.${hex}`]
+          : [checkKey];
         checks.push({
-          flagName,
+          checkKey,
+          flagNames,
           rawActor: rawKey,
           canonical: stripDerivedForm(entry.actor),
         });
@@ -250,7 +264,6 @@ function rebuildWatchedActors(seedActors: SeedActorMap): void {
   }
   watchedActors = Array.from(combined);
   watchedCheckFlags = checks;
-  knownAbsentFlags.clear();
 }
 
 const listeners = new Set<() => void>();
@@ -479,7 +492,6 @@ export function refreshInventoryFromGame(opts?: {
       inventoryBaselineReady = false;
       flagStates = {};
       knownPresentFlags.clear();
-      knownAbsentFlags.clear();
       pendingInventoryDeltas.length = 0;
       latchedUniqueToasts.clear();
       lastLoadedSlot = undefined;
@@ -518,18 +530,23 @@ export function refreshInventoryFromGame(opts?: {
     source: InventoryDelta["source"],
     rawActor?: string,
   ): void => {
-    if (!actor.startsWith("Item_Trap_") && source !== "check") {
+    if (!actor.startsWith("Item_Trap_")) {
       const dedup = resolveCanonicalDedupKey(actor);
       if (seenPassDedupKeys.has(dedup)) {
         return;
       }
-      seenPassDedupKeys.add(dedup);
-    } else if (source === "check" && !actor.startsWith("Item_Trap_")) {
-      const dedup = resolveCanonicalDedupKey(actor);
-      if (seenPassDedupKeys.has(dedup)) {
-        return;
+      const isUniqueCheck =
+        isUniqueBooleanDungeonDedupKey(dedup) ||
+        actor.startsWith("Item_KeyRing_") ||
+        actor.startsWith("Item_Soul_") ||
+        actor.startsWith("Item_Part_") ||
+        actor.startsWith("Item_Melody_");
+      if (source !== "check" || isUniqueCheck) {
+        seenPassDedupKeys.add(dedup);
+        if (actor.startsWith("Item_KeyRing_") && dedup.startsWith("Item_KeyRing_")) {
+          seenPassDedupKeys.add(`Item_Dungeon_SmallKey_${dedup.slice("Item_KeyRing_".length)}`);
+        }
       }
-      seenPassDedupKeys.add(dedup);
     }
     deltas.push(rawActor ? { actor, rawActor, delta, source } : { actor, delta, source });
   };
@@ -554,14 +571,10 @@ export function refreshInventoryFromGame(opts?: {
     if (knownPresentFlags.has(flagName)) {
       return true;
     }
-    if (knownAbsentFlags.has(flagName)) {
-      return false;
-    }
     if (flags.has(flagName)) {
       knownPresentFlags.add(flagName);
       return true;
     }
-    knownAbsentFlags.add(flagName);
     return false;
   };
 
@@ -609,18 +622,30 @@ export function refreshInventoryFromGame(opts?: {
       }
     }
 
-    // Poll Rando.Check.<hex> flags for Obj_RandoOnce_* / Shop_RandoOnce_* pickups from seed_actors.json
-    // so Enemy Souls and full-wallet/full-bag minor rewards (where PouchMgr::add returns false and
-    // Longshot's items.granted never fires) still produce a reliable pickup delta.
+    // Poll Rando.Check.<hex> (and Rando.Seen.<hex> when keep_minor_when_full is active) for
+    // Obj_RandoOnce_* / Shop_RandoOnce_* pickups from seed_actors.json so Enemy Souls and
+    // blocked/full-wallet/no-bag minor rewards (where PouchMgr::add returns false and
+    // Longshot's items.granted never fires) still produce a single reliable pickup delta.
     for (const entry of watchedCheckFlags) {
-      if (!flagExists(entry.flagName)) {
+      let isSet = false;
+      let anyPresent = false;
+      for (const fname of entry.flagNames) {
+        if (!flagExists(fname)) {
+          continue;
+        }
+        anyPresent = true;
+        const val = flags.get(fname);
+        if (val === true || (typeof val === "number" && val > 0)) {
+          isSet = true;
+          break;
+        }
+      }
+      if (!anyPresent) {
         continue;
       }
-      const val = flags.get(entry.flagName);
-      const isSet = val === true || (typeof val === "number" && val > 0);
-      const prevSet = Boolean(flagStates[entry.flagName]);
+      const prevSet = Boolean(flagStates[entry.checkKey]);
       if (isSet !== prevSet) {
-        flagStates[entry.flagName] = isSet;
+        flagStates[entry.checkKey] = isSet;
         if (inventoryBaselineReady && isSet && !prevSet) {
           pushDelta(entry.canonical, 1, "check", entry.rawActor);
         }
@@ -782,7 +807,6 @@ export function notifySlotChanged(slot: number | null): boolean {
     flagStates = {};
     heldCounts = {};
     knownPresentFlags.clear();
-    knownAbsentFlags.clear();
     pendingInventoryDeltas.length = 0;
     latchedUniqueToasts.clear();
     lastInventoryPollAtMs = -1_000_000;

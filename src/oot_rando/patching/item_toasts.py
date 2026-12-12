@@ -46,9 +46,20 @@ SIMPLE_INFO_TOAST_LABELS = (
 # Group=2, Type=3 MSBT control tag reading UI_MessageTargetActorName -> <Actor>_Name in PouchContent.msbt
 TARGET_ACTOR_NAME_TAG = b'\x0e\x02\x00\x03\x00\x1d\x00\x19\x00UI_MessageTargetActorName\xff\xff'
 
+# Deku Stick and Deku Nut first-pickup flags MUST stay unsuppressed (False) so the
+# player's first Stick/Nut pickup runs the non-blocking ~6-frame Dm_SY_Get flow
+# (PouchAddItem -> Event39 EventTriggerGetFirstExpansionMaxNumActor) and unlocks
+# Item_StickBag_Small / Item_NutBag_Small when MaxNum == 0.
+UNSUPPRESSED_BAG_GRANT_FLAGS = (
+    'HavePlayedGetEvent.Item_DekuNut',
+    'HavePlayedGetEvent.Item_DekuStick',
+    'HavePlayedGetEvent.Item_DekuStickBundle_Small',
+    'HavePlayedGetEvent.TBox_DekuNutBundle',
+)
+
 # Pre-set New-Game HavePlayedGetEvent flags for Recovery Hearts, Magic Jars, Rupees,
-# and minor ammo/consumable pickups so C++ never diverts their first pickup into a
-# blocking Dm_SY_Get pose/camera/freeze sequence.
+# and non-bag-granting minor ammo/consumable pickups so C++ never diverts their first
+# pickup into a blocking Dm_SY_Get pose/camera/freeze sequence.
 FIRST_PICKUP_SUPPRESSED_FLAGS = {
     'HavePlayedGetEvent.Obj_Heart': True,
     'HavePlayedGetEvent.Obj_MagicJar_Small': True,
@@ -71,12 +82,8 @@ FIRST_PICKUP_SUPPRESSED_FLAGS = {
     'HavePlayedGetEvent.Item_BombchuBundle_Small': True,
     'HavePlayedGetEvent.Item_BombchuBundle_Medium': True,
     'HavePlayedGetEvent.Item_BombchuBundle_Large': True,
-    'HavePlayedGetEvent.Item_DekuNut': True,
     'HavePlayedGetEvent.Item_DekuSeed': True,
-    'HavePlayedGetEvent.Item_DekuStick': True,
-    'HavePlayedGetEvent.Item_DekuStickBundle_Small': True,
     'HavePlayedGetEvent.Item_ScrubBusinessSeed': True,
-    'HavePlayedGetEvent.TBox_DekuNutBundle': True,
     'HavePlayedGetEvent.TBox_DekuSeedBundle': True,
 }
 

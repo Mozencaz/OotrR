@@ -64,6 +64,8 @@ def _icon_search_dirs(icon_dir=None):
         dirs.append(Path(icon_dir))
     for cand in (
         state_dir() / "icons",
+        resource("companion_mod", "images"),
+        Path(__file__).resolve().parent.parent / "companion_mod" / "images",
         resource("gui", "icons"),
         Path(__file__).resolve().parent / "icons",
         Path(__file__).resolve().parent.parent / "assets" / "icons",

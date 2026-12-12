@@ -1152,6 +1152,7 @@ export const BUNDLE_CONTAINERS: { readonly [actor: string]: { readonly baseActor
   Shop_BombchuBundle_06: { baseActor: "Item_Bombchu", amount: 8 },
   Shop_BombchuBundle_07: { baseActor: "Item_Bombchu", amount: 15 },
   Shop_BombchuBundle_08: { baseActor: "Item_Bombchu", amount: 30 },
+  Obj_DekuStick: { baseActor: "Item_DekuStick", amount: 1 },
   Item_DekuStickBundle_Small: { baseActor: "Item_DekuStick", amount: 3 },
   Shop_DekuStickBundle_Medium: { baseActor: "Item_DekuStick", amount: 5 },
   Obj_ArrowBundle_Small: { baseActor: "Item_Arrow_Normal", amount: 3 },
@@ -1163,6 +1164,7 @@ export const BUNDLE_CONTAINERS: { readonly [actor: string]: { readonly baseActor
   Shop_ArrowBundle_01: { baseActor: "Item_Arrow_Normal", amount: 10 },
   Shop_ArrowBundle_02: { baseActor: "Item_Arrow_Normal", amount: 30 },
   Shop_ArrowBundle_03: { baseActor: "Item_Arrow_Normal", amount: 50 },
+  Obj_DekuNut: { baseActor: "Item_DekuNut", amount: 1 },
   TBox_DekuNutBundle: { baseActor: "Item_DekuNut", amount: 3 },
   Shop_DekuNutBundle_01: { baseActor: "Item_DekuNut", amount: 5 },
   Shop_DekuNutBundle_02: { baseActor: "Item_DekuNut", amount: 10 },
@@ -1576,7 +1578,7 @@ export function resolveCanonicalDedupKey(canonical: string): string {
     return `Item_Dungeon_BossKey_${normalizeDungeonKey(canonical.slice("Item_Dungeon_BossKey_".length))}`;
   }
   if (canonical.startsWith("Item_KeyRing_")) {
-    return `Item_Dungeon_SmallKey_${normalizeDungeonKey(canonical.slice("Item_KeyRing_".length))}`;
+    return `Item_KeyRing_${normalizeDungeonKey(canonical.slice("Item_KeyRing_".length))}`;
   }
   if (canonical.startsWith("Item_SmallKey_")) {
     return `Item_Dungeon_SmallKey_${normalizeDungeonKey(canonical.slice("Item_SmallKey_".length))}`;

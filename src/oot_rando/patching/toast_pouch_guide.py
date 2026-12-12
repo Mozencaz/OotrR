@@ -24,6 +24,7 @@ POUCH_TOAST_ENTRIES = (
 GUIDE_ENTRIES = ('ActionGuide', 'ActionGuideForShop')
 OCARINA_GUIDE_ENTRY = 'OpenActionGuideSceenForOcarina'
 MODAL_GUIDE_TAILS = ('Event44', 'Event88')
+OPTIONAL_MODAL_GUIDE_TAILS = ('RandoOcarinaHeld', 'RandoOcarinaGuide')
 NOOP_FLAG = 'UI_IsNeedOpenShortCutActionGuide'
 
 
@@ -110,7 +111,7 @@ def patch_get_pouch_content(raw: bytes) -> tuple[bytes, dict]:
 
 
 def patch_action_guide_toasts(raw: bytes) -> tuple[bytes, dict]:
-    """Sever vanilla ``Event44`` / ``Event88`` modal tutorial tails in ``ActionGuide``."""
+    """Sever modal tutorial tails (``Event44`` / ``Event88`` / ``RandoOcarina*``) and bypass modal ``OpenActionGuideSceenForOcarina``."""
     from evfl.util import make_index
 
     editor = FlowEditor(raw, 'ActionGuide')
@@ -122,37 +123,58 @@ def patch_action_guide_toasts(raw: bytes) -> tuple[bytes, dict]:
     if any(t not in events for t in MODAL_GUIDE_TAILS):
         raise ValueError('Unexpected ActionGuide modal tail events.')
 
-    incoming = {t: links_to(chart, events[t]) for t in MODAL_GUIDE_TAILS}
-    if not any(incoming.values()):
+    active_tails = (*MODAL_GUIDE_TAILS, *(t for t in OPTIONAL_MODAL_GUIDE_TAILS if t in events))
+    incoming = {t: links_to(chart, events[t]) for t in active_tails}
+    if not any(incoming[t] for t in MODAL_GUIDE_TAILS):
         raise ValueError('ActionGuide toasts already applied.')
 
-    severed: dict[str, list[dict]] = {t: [] for t in MODAL_GUIDE_TAILS}
-    for tail_name in MODAL_GUIDE_TAILS:
+    severed: dict[str, list[dict]] = {t: [] for t in active_tails if t in MODAL_GUIDE_TAILS or incoming[t]}
+    for tail_name in active_tails:
         for owner, kind, key in incoming[tail_name]:
             if kind == 'nxt':
                 owner.data.nxt = make_index(None)
-                severed[tail_name].append({'owner': owner.name, 'kind': 'nxt', 'key': None})
+                severed.setdefault(tail_name, []).append({'owner': owner.name, 'kind': 'nxt', 'key': None})
             elif kind == 'case':
                 del owner.data.cases[key]
-                severed[tail_name].append({'owner': owner.name, 'kind': 'case', 'key': int(key)})
+                severed.setdefault(tail_name, []).append({'owner': owner.name, 'kind': 'case', 'key': int(key)})
             elif kind == 'entry':
                 noop = editor.switch(f'RandoToastNoop_{owner.name}', 'GameDataActor', 'EventQueryIsGameDataBool',
                                      {'GameDataName': NOOP_FLAG, 'Index': -1}, None, None)
                 owner.main_event = make_index(noop)
-                severed[tail_name].append({'owner': owner.name, 'kind': 'entry', 'key': noop.name})
+                severed.setdefault(tail_name, []).append({'owner': owner.name, 'kind': 'entry', 'key': noop.name})
             else:
                 raise ValueError(f'Unexpected {kind} link to {tail_name}.')
 
-    for ep_name in GUIDE_ENTRIES:
+    # Bypass modal Event53 (OpenActionGuideSceen, 60f wait + blocking close) on OpenActionGuideSceenForOcarina
+    # so neither ActionGuide nor Dm_SY_BancChangeArrive::Event219 ever pops the modal Ocarina tutorial screen
+    # when starting with Ocarina (e.g. on the first Heart Piece pickup) or entering Hyrule Field.
+    oc_entry = entries[OCARINA_GUIDE_ENTRY]
+    oc_head, oc_tail = events.get('Event53'), events.get('Event42')
+    ocarina_bypassed = False
+    if oc_head is not None and oc_tail is not None and oc_entry.main_event.v is oc_head and _next_of(oc_head) is oc_tail:
+        oc_entry.main_event = make_index(oc_tail)
+        ocarina_bypassed = True
+
+    for ep_name in (*GUIDE_ENTRIES, OCARINA_GUIDE_ENTRY):
         _sync_subflow_indices(chart, entries[ep_name])
 
     result, checked = editor.write('ActionGuide toasts')
     c_chart = checked.flowchart
     c_entries = {e.name: e for e in c_chart.entry_points}
     c_events = {e.name: e for e in c_chart.events}
-    for tail_name in MODAL_GUIDE_TAILS:
-        if links_to(c_chart, c_events[tail_name]):
+    for tail_name in active_tails:
+        if tail_name in MODAL_GUIDE_TAILS and links_to(c_chart, c_events[tail_name]):
             raise ValueError(f'Residual link to {tail_name} in ActionGuide.')
+    for ep_name in GUIDE_ENTRIES:
+        ep_reached = {ev.name for ev in reachable(c_entries[ep_name].main_event.v)}
+        for tail_name in active_tails:
+            if tail_name in ep_reached:
+                raise ValueError(f'{tail_name} still reachable from {ep_name} in ActionGuide.')
     if c_entries[OCARINA_GUIDE_ENTRY].main_event.v is None:
         raise ValueError('OpenActionGuideSceenForOcarina broken.')
-    return result, {'flow': ACTION_GUIDE_FLOW, 'guides': list(GUIDE_ENTRIES), 'severed': severed}
+    return result, {
+        'flow': ACTION_GUIDE_FLOW,
+        'guides': list(GUIDE_ENTRIES),
+        'severed': severed,
+        'ocarina_modal_bypassed': ocarina_bypassed,
+    }
