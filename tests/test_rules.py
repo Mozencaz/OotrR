@@ -72,15 +72,20 @@ class LogicTests(unittest.TestCase):
 
     def test_goron_city_chests_follow_their_own_gimmick(self):
         # 16/11: GC_chest_6 (silver boulder) was in logic with bombs only.
-        from oot_rando.game.remake_world import CHEST_RULE_EVENTS, rule_members
-        events = {e for r in self.data.remake['events'].values() for e in r}
-        self.assertTrue(set(CHEST_RULE_EVENTS.values()) <= events)
-        for must_have in ('DMC Lower Grotto Chest', 'GC Hammer Rock Chest', 'GC Lower Ledge Chests',
-                          'GC Maze Rocks', 'GC Silver Rock Chest', 'Graveyard Dampe Race Chest',
-                          'HF Fairy Memory Chest', 'Kak Impas House Heart Piece',
-                          'Kak Windmill Heart Piece', 'Kak Windmill Top Chest',
-                          'LLR Ruins Hookshot Chest', 'Well Beamos Pitfall Room Chest'):
-            self.assertIn(must_have, set(CHEST_RULE_EVENTS.values()))
+        from oot_rando.game.remake_world import CHEST_RULE_EVENTS, OOTRR_CHEST_EVENTS, rule_members
+        # The team's own events, dev's remake chest events, and OOTRR 0.9.1's logic for the chests left filler only (11/12).
+        team = {v for k, v in CHEST_RULE_EVENTS.items() if k not in OOTRR_CHEST_EVENTS}
+        self.assertEqual(sorted(team), [
+            'Colossus Silver Boulder Chest Reach', 'DC Lower Lizalfos Chest', 'DMC Lower Grotto Chest',
+            'GC Lower Ledge Chests', 'GC Silver Rock Chest', 'GF Storms Grotto Chest',
+            'GV Silver Boulder Chest', 'Graveyard Dampe Race Chests', 'HF Fairy Memory Chest',
+            'IC Block Puzzle SoT Chest Reach', 'Jabu B1 Southeast Room Chest',
+            'Kak Impas House Heart Piece', 'Kak Windmill Heart Piece', 'SFM Storms Grotto Chest',
+            'WT Lower Central Pillar Chest', 'Well North Pitfall Chest', 'ZF Scarecrow Chest Reach',
+        ])
+        self.assertEqual(len(set(OOTRR_CHEST_EVENTS.values())), len(OOTRR_CHEST_EVENTS))
+        events = {e for region in self.logic.data.remake['events'].values() for e in region}
+        self.assertFalse(set(CHEST_RULE_EVENTS.values()) - events)
         self.logic.virtual = {'chest_6': rule_members({'id': 'GoronCity#3870071239709713434',
                                                        'ap': ['GC Maze Center Chest']}),
                               'chest_4': rule_members({'id': 'GoronCity#14647422914070455120', 'ap': []})}

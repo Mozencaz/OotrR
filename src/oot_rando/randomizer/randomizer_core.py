@@ -74,10 +74,10 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.40'  # Integrate stable NPC, cutscene and AP rules into dev.
+GENERATOR_VERSION = '0.12.41'  # The Gerudo Valley bridge follows the carpenters' reward, not the Spirit quest step.
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 # Increment when romfs/actor/item patches change within the same __version__.
-PATCH_REVISION = 32
+PATCH_REVISION = 33
 ADULT_MAP = MAP.replace('_Child_', '_Adult_')
 # The amiibo menu: given by Kaepora's first field arrival, now never played
 # (patching/owl_advice.py, FIELD_ARRIVAL_POUCH). Level-1 Bullet Bag and Quiver
@@ -496,7 +496,7 @@ def complete_event_info(extra_raw, nup, members, d, read):
     current_named = lambda name: changed_flows.get(name) or vanilla_flow(name)
     if added_calls:
         extra_raw[GAME_ANALYZED_EVENT_INFO], skips['subflow_dependencies'] = add_subflow_dependencies(
-            decompress(read(GAME_ANALYZED_EVENT_INFO), d), Byml(decompress(read(EVENT_SETTINGS), d)).root,
+            extra_raw.get(GAME_ANALYZED_EVENT_INFO) or decompress(read(GAME_ANALYZED_EVENT_INFO), d), Byml(decompress(read(EVENT_SETTINGS), d)).root,
             added_calls, current_named)
     # Same for the events a changed flow now starts by EventTransition (the ocarina
     # guide's Dm_SY_Ocarina after every item get).
@@ -920,7 +920,10 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
         # Great Fairies: one saved flag each, set by her reward (patching/story_fixes.py).
         from oot_rando.patching.story_fixes import dampe_saved_flags, great_fairy_saved_flags
         # Dampé's race: the first prize opened (patching/story_fixes.py).
-        fairy_flags = {**great_fairy_saved_flags(), **dampe_saved_flags()} if settings.full is not None else {}
+        # The Gerudo Valley bridge: repaired by the carpenters' reward (patching/gerudo_fortress.py).
+        from oot_rando.patching.gerudo_fortress import bridge_saved_flags
+        fairy_flags = ({**great_fairy_saved_flags(), **dampe_saved_flags(), **bridge_saved_flags()}
+                       if settings.full is not None else {})
         # Save Warp request (patching/save_warp.py): never true in a save.
         from oot_rando.patching.save_warp import SAVE_WARP_FLAG
         shop_flags = {KOKIRI_SHORT_STOCK_HIDDEN: True} if settings.full is not None else {}
@@ -1026,6 +1029,17 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
                 path = free_scarecrow.FLOW_PATH
                 extra_raw[path], story['free_scarecrow'] = free_scarecrow.patch_flow(
                     extra_raw[path] if path in extra_raw else decompress(read(path), d))
+            # Free Epona: Epona's Song alone makes her Link's horse (patching/free_epona.py). Its
+            # info row goes in before the event analysis, which lists it under Dm_SY_Ocarina.
+            if settings.full.get('free_epona'):
+                from oot_rando.patching import free_epona
+                from oot_rando.patching.event_info import GAME_ANALYZED_EVENT_INFO as epona_info
+                song = decompress(read(free_epona.SONG_FLOW), d)
+                extra_raw[free_epona.SONG_FLOW], story['free_epona'] = free_epona.song_owns_epona(
+                    extra_raw.get(free_epona.SONG_FLOW) or song)
+                new_files[free_epona.OWN_FLOW] = (free_epona.own_flow(song), free_epona.SONG_FLOW)
+                extra_raw[epona_info] = free_epona.analyzed_row(
+                    extra_raw.get(epona_info) or decompress(read(epona_info), d))
             # A sign before the rainbow bridge tells its goal (and Ganon's Boss Key's): patching/bridge_sign.py.
             from oot_rando.patching import bridge_sign
             sign_map = raw_maps[bridge_sign.MAP] if bridge_sign.MAP in raw_maps else decompress(read(bridge_sign.MAP), d)
@@ -1179,6 +1193,9 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
             from oot_rando.patching.item_toasts import patch_big_chest_event_setting
             extra_raw[EVENT_SETTINGS] = patch_big_chest_event_setting(extra_raw[EVENT_SETTINGS])
             skips['item_toasts']['big_chest_event_setting'] = True
+        if full is not None and 'free_epona' in (skips.get('story_fixes') or {}):
+            from oot_rando.patching import free_epona
+            extra_raw[EVENT_SETTINGS] = free_epona.event_row(extra_raw[EVENT_SETTINGS])
         plain_raw = {}
         mailbox_items = ap_records(settings)
         if mailbox_items:
@@ -1446,6 +1463,12 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
         from oot_rando.patching import ammo_refills
         skips['ammo_refills'] = ammo_refills.apply(
             extra_raw, new_files, lambda path: decompress(read(path), d))
+        from oot_rando.patching import breakable_drops
+        skips['breakable_drops'] = breakable_drops.apply(
+            extra_raw, plain_raw, new_files, read, lambda path: decompress(read(path), d))
+        from oot_rando.patching import rsdb_tag
+        skips['rsdb_tag'] = rsdb_tag.apply(
+            extra_raw, raw_maps, new_files, lambda path: decompress(read(path), d))
         report('Compressing and checking generated resources…')
         growths = {}
         for path, raw in sorted(raw_maps.items()):
@@ -1456,6 +1479,8 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
             growths[path] = growth
             compress(path, raw, source)
         compress_changed(extra_raw, files, growths, read, d)
+        if rsdb_tag.RSDB_TAG in growths:
+            growths[rsdb_tag.RSDB_TAG] += 0x10000
         for path, raw in sorted(plain_raw.items()):
             # Uncompressed resources (sequence AI): written as they are.
             growths[path] = max(len(raw) - len(read(path)), 0)
@@ -1463,7 +1488,10 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
         new_sizes = {}
         rest_raw = decompress(read(RESTBL), d)
         for path, (raw, template) in sorted(new_files.items()):
-            compress(path, raw, read(template))
+            if path.endswith('.zs'):
+                compress(path, raw, read(template))
+            else:
+                files[path] = raw
             # A copy of a resource (model, texture) needs at least the original's allocation,
             # plus gsys::ModelResource runtime heap headroom for custom BFRES models.
             headroom = max(0x40000, len(raw) // 8) if path.startswith('Model/') else 0x1000

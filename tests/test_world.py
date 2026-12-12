@@ -23,7 +23,7 @@ class WorldTests(unittest.TestCase):
         # KF Shop Blue Rupee (is_child), Graveyard Dampe Race Chest event, Goron City fixes,
         # Bombchu logic gated behind Bomb Bag, and age-scoped Child/Adult Can Cut Signs.
         # Change this value on purpose only, when the logic files change.
-        self.assertEqual(self.world.fingerprint(), '123ef8a843b0bbc357afef175efb2eb2cacd0e219147fc95c603b2e49671091e')
+        self.assertEqual(self.world.fingerprint(), 'e6a6f329c8aadf8298c11cf83671765cb8d0c028b5b71a032c85492de68ffbe1')
 
     def test_tables_and_regions(self):
         self.assertEqual(len(self.world.location_table), 1707)
@@ -43,6 +43,11 @@ class WorldTests(unittest.TestCase):
         self.assertEqual(world_module.REMAKE_LOCATION_REGIONS['LW Near Shortcuts Grotto Chest'],
                          ('LW Near Shortcuts Grotto', 'Lost Woods'))
         self.assertTrue((PACKAGE / 'world' / 'LICENSE-archipelago-oot.txt').is_file())
+
+    def test_grottos_need_no_stone_of_agony(self):
+        # The remake's grottos are in plain sight (Ryan, 11/12; OOTRR's default too).
+        self.assertEqual(self.world.helpers['can_open_storm_grotto'], 'can_play(Song_of_Storms)')
+        self.assertEqual(self.world.helpers['can_open_bomb_grotto'], 'can_blast_or_smash')
 
     def test_fingerprint_is_stable_and_content_based(self):
         self.assertEqual(World().fingerprint(), self.world.fingerprint())

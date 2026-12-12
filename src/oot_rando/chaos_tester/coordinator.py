@@ -231,7 +231,6 @@ class ChaosCoordinator:
         "keep_minor_when_full",
         "no_escape_sequence",
         "no_guard_stealth",
-        "no_epona_race",
         "gossip_stall_hints",
         "gossip_stall_minutes",
         "gossip_stall_followup",

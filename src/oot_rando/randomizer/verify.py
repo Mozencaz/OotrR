@@ -53,6 +53,7 @@ from oot_rando.logic.world import World
 from oot_rando.patching import ammo_refills
 from oot_rando.patching import blue_fire_arrows
 from oot_rando.patching import bomb_refills
+from oot_rando.patching import breakable_drops
 from oot_rando.patching import cuccos
 from oot_rando.patching import elemental_arrows
 from oot_rando.patching import forging_adapter
@@ -61,6 +62,7 @@ from oot_rando.patching import gerudo_fortress
 from oot_rando.patching import golden_scale_speed
 from oot_rando.patching import link_goron
 from oot_rando.patching import magic_capacity
+from oot_rando.patching import rsdb_tag
 from oot_rando.patching import special_item_shuffle
 from oot_rando.catalog import forging
 from oot_rando.patching.event_info import flow_path as event_flow_path
@@ -705,10 +707,89 @@ def verify(nup_path, seed_dir):
                 p for p in manifest['files'] if p.startswith('Pack/Actor/')}):
             if ammo_refills.patch_pack(out(path), pack_path=path)[1]:
                 raise ValueError('Ammo refill / Stick-Nut bag patch incomplete: ' + path)
+        if ammo_refills.GLOBAL_AI_PACK in manifest['files']:
+            if ammo_refills.patch_global_ai_pack(out(ammo_refills.GLOBAL_AI_PACK))[1]:
+                raise ValueError('Global PouchContent Stick/Nut expansion AI patch incomplete.')
         raw = out(ammo_refills.TABLE)
         if ammo_refills.patch_table(raw) != raw:
             raise ValueError('Pouch database still awards a bullet bag or quiver on refill.')
         report['ammo_refill_packs'] = len(recorded)
+    if 'breakable_drops' in manifest.get('skips', {}):
+        recorded = manifest['skips']['breakable_drops']
+        repointed = recorded.get('repointed_packs', {})
+        if not set(breakable_drops.NATIVE_PACKS) <= set(repointed):
+            raise ValueError('Missing native breakable container drop protection.')
+        default_root = byml_codec.load(nup.read(members[breakable_drops.DEFAULT_DEATH_PROC_PATH]))['root']
+        for table_path in breakable_drops.PATCHED_STANDALONE_TABLES:
+            if table_path not in manifest['files']:
+                raise ValueError('Missing patched breakable death procedures table: ' + table_path)
+            actual = (seed_dir / 'romfs' / table_path).read_bytes()
+            if breakable_drops.patch_death_procedures(actual, default_root) != actual:
+                raise ValueError('Breakable death procedures table incomplete: ' + table_path)
+        for child_path in (breakable_drops.RANDO_DEFAULT_DEATH_PROC_PATH,
+                           breakable_drops.RANDO_ALWAYS_RESPAWN_DEATH_PROC_PATH):
+            if child_path not in manifest['files']:
+                raise ValueError('Missing child breakable death procedures table: ' + child_path)
+        for path in sorted(set(breakable_drops.NATIVE_PACKS) | {
+                p for p in manifest['files'] if p.startswith('Pack/Actor/') and p.endswith('.pack.zs')}):
+            actor = path[len('Pack/Actor/'):-len('.pack.zs')]
+            if breakable_drops.patch_pack(out(path), pack_actor=actor)[1]:
+                raise ValueError('Breakable container pack DeathParam repoint incomplete: ' + path)
+        report['breakable_drop_packs'] = len(repointed)
+    if 'rsdb_tag' in manifest.get('skips', {}):
+        if rsdb_tag.RSDB_TAG not in manifest['files']:
+            raise ValueError('Missing patched RSDB/Tag table: ' + rsdb_tag.RSDB_TAG)
+        vanilla_tag_doc, vanilla_tag_list, vanilla_tag_entries, _ = rsdb_tag.decode_tag_table(
+            decompress(nup.read(members[rsdb_tag.RSDB_TAG]), d)
+        )
+        seed_tag_raw = out(rsdb_tag.RSDB_TAG)
+        seed_tag_doc, seed_tag_list, seed_tag_entries, _ = rsdb_tag.decode_tag_table(seed_tag_raw)
+        if seed_tag_list != vanilla_tag_list:
+            raise ValueError('RSDB/Tag TagList differs from vanilla.')
+        seed_pl = seed_tag_doc['root']['PathList']
+        seed_concat = [seed_pl[3 * i] + seed_pl[3 * i + 1] + seed_pl[3 * i + 2] for i in range(len(seed_pl) // 3)]
+        if seed_concat != sorted(seed_concat) or len(seed_concat) != len(set(seed_concat)):
+            raise ValueError('RSDB/Tag PathList is not strictly sorted and unique.')
+        expected_rank = rsdb_tag.build_rank_table(
+            seed_tag_doc['root']['BitTable'],
+            len(seed_pl) // 3,
+            len(seed_tag_list),
+        )
+        if seed_tag_doc['root']['RankTable'] != expected_rank:
+            raise ValueError('RSDB/Tag RankTable does not match BitTable.')
+        actor_info_out = (
+            byml_codec.load(out(RSDB_FILES['ActorInfo']))['root']
+            if RSDB_FILES['ActorInfo'] in manifest['files']
+            else byml_codec.load(decompress(nup.read(members[RSDB_FILES['ActorInfo']]), d))['root']
+        )
+        pouch_info_out = (
+            byml_codec.load(out(RSDB_FILES['PouchActorInfo']))['root']
+            if RSDB_FILES['PouchActorInfo'] in manifest['files']
+            else byml_codec.load(decompress(nup.read(members[RSDB_FILES['PouchActorInfo']]), d))['root']
+        )
+        actor_ids_out = {r['__RowId'] for r in actor_info_out if isinstance(r, dict) and '__RowId' in r}
+        pouch_ids_out = {r['__RowId'] for r in pouch_info_out if isinstance(r, dict) and '__RowId' in r}
+        for mpath in sorted(p for p in manifest['files'] if p.startswith('Banc/') and p.endswith('.bcett.byml.zs')):
+            mroot = Byml(out(mpath)).root
+            for actor_obj in (mroot.get('Actors') or ()) if isinstance(mroot, dict) else ():
+                dyn = actor_obj.get('Dynamic') if isinstance(actor_obj, dict) else None
+                drop_actor = dyn.get('Drop__DropActor') if isinstance(dyn, dict) else None
+                if (
+                    isinstance(drop_actor, str)
+                    and drop_actor
+                    and drop_actor in actor_ids_out
+                    and drop_actor not in rsdb_tag.SHARE_PRELOAD_ACTORS
+                    and not drop_actor.startswith('Shop_')
+                    and not drop_actor.startswith(rsdb_tag.SOURCE_CLONE_PREFIXES)
+                    and (
+                        drop_actor in pouch_ids_out
+                        or drop_actor.startswith(('Obj_Rando', 'Item_', 'TBox_', 'Tbox_', 'Dm_Item_'))
+                        or drop_actor.endswith('_GS')
+                    )
+                ):
+                    if rsdb_tag.SKIP_DROP_PRELOAD_TAG not in seed_tag_entries.get(rsdb_tag.actor_triple(drop_actor), ()):
+                        raise ValueError(f'Drop__DropActor missing skipDropPreLoad in RSDB/Tag: {drop_actor} ({mpath})')
+        report['rsdb_tag_entries'] = len(seed_pl) // 3
     from oot_rando.patching import story_fixes
     openings = (manifest.get('skips', {}).get('story_fixes') or {}).get('openings') or {}
     gerudo_story = manifest.get('skips', {}).get('story_fixes') or {}
@@ -718,6 +799,10 @@ def verify(nup_path, seed_dir):
             expected, details = fix(decompress(original, d) if path.endswith('.zs') else original)
             if path == link_goron.SCHEDULES and 'link_goron_rolling' in gerudo_story:
                 expected, _ = link_goron.stunnable_before_intro(expected)
+            if path == gerudo_fortress.BRIDGE_MODULE and 'open_gerudo_valley_bridge' in openings:
+                # Then the option repairs it from the start (world_openings, applied later).
+                from oot_rando.patching.world_openings import gerudo_valley_bridge
+                expected = gerudo_valley_bridge(None, b'', None, lambda _, raw=expected: raw)[1][path]
             actual = (seed_dir / 'romfs' / path).read_bytes()
             actual = decompress(actual, d) if path.endswith('.zs') else actual
             if details != gerudo_story['gerudo_membership'].get(path) or actual != expected:
@@ -936,6 +1021,24 @@ def verify(nup_path, seed_dir):
     if (((manifest.get('settings') or {}).get('full') or {}).get('free_scarecrow')
             and free_scarecrow.FLOW_PATH not in manifest['files']):
         raise ValueError('Free scarecrow flow missing.')
+    from oot_rando.patching import free_epona
+    epona_wanted = free_epona.enabled((manifest.get('settings') or {}).get('full'))
+    if epona_wanted != ('free_epona' in ((manifest.get('skips') or {}).get('story_fixes') or {})):
+        raise ValueError('Free Epona differs from the settings.')
+    if epona_wanted:
+        # Its own event: the flow, and the rows that let the song start it.
+        from oot_rando.patching.event_info import GAME_ANALYZED_EVENT_INFO as epona_info
+        if {free_epona.OWN_FLOW, free_epona.SONG_FLOW, epona_info, free_epona.EVENT_SETTINGS} - set(manifest['files']):
+            raise ValueError('Free Epona files missing.')
+        free_epona.check_own_flow(out(free_epona.OWN_FLOW))
+        for path, analyzed in ((free_epona.EVENT_SETTINGS, False), (epona_info, True)):
+            row = {r['__RowId']: r for r in Byml(out(path)).root}.get(free_epona.OWN_EVENT)
+            if row != free_epona.expected_row(decompress(nup.read(members[path]), d), analyzed):
+                raise ValueError('Free Epona event row differs: ' + path)
+        child = {r['__RowId']: r for r in Byml(out(epona_info)).root}.get('Dm_SY_Ocarina') or {}
+        if free_epona.OWN_EVENT not in (child.get('ChildEventList') or []):
+            raise ValueError('Free Epona event not listed under the Ocarina event.')
+        report['free_epona'] = True
     auto_skip_context = [None, None]
     from oot_rando.patching import story_fixes
     ocarina_guards = {}
@@ -957,6 +1060,8 @@ def verify(nup_path, seed_dir):
         starter_path = npc_soul_adapter.LANGUAGE_STARTER_FLOW
         language_starter = npc_soul_adapter.language_starter_params(decompress(nup.read(members[starter_path]), d))
     for path in sorted(manifest['files']):
+        if path == free_epona.OWN_FLOW and epona_wanted:
+            continue                        # a new flow, checked above
         if path.startswith('Event/EventFlow/'):
             original = decompress(nup.read(members[path]), d)
             if path == completed_unlock_flow:
@@ -1243,6 +1348,11 @@ def verify(nup_path, seed_dir):
                     if json.loads(json.dumps(details)) != story['free_scarecrow']:
                         raise ValueError('Free scarecrow differs from the spoiler.')
                     report['story_fixes'] = report.get('story_fixes', 0) + 1
+            if path == free_epona.SONG_FLOW and epona_wanted:
+                original, details = free_epona.song_owns_epona(original)
+                if json.loads(json.dumps(details)) != skips['story_fixes']['free_epona']:
+                    raise ValueError('Free Epona differs from the spoiler.')
+                report['story_fixes'] = report.get('story_fixes', 0) + 1
             if skips.get('trade_shuffle'):
                 from oot_rando.patching import trade_quest
                 if path == trade_quest.ANJU_FLOW:
@@ -1675,6 +1785,30 @@ def verify(nup_path, seed_dir):
                     raise ValueError('Missing forging component save flag: ' + actor)
                 if murmur3(f'PouchData.{actor}.StockNum') not in int_hashes:
                     raise ValueError('Missing forging component PouchData StockNum: ' + actor)
+        if 'rsdb_tag' in manifest.get('skips', {}):
+            _, _, vanilla_tag_entries, _ = rsdb_tag.decode_tag_table(
+                decompress(nup.read(members[rsdb_tag.RSDB_TAG]), d)
+            )
+            _, _, seed_tag_entries, _ = rsdb_tag.decode_tag_table(out(rsdb_tag.RSDB_TAG))
+            for actor in sorted(generated):
+                if actor in sensor_actors:
+                    continue
+                pack_bytes = out(f'Pack/Actor/{actor}.pack.zs')
+                actual_tags = seed_tag_entries.get(rsdb_tag.actor_triple(actor), set())
+                if actor in source_actors:
+                    base_actor = rsdb_tag._parent_actor_from_pack(pack_bytes, actor)
+                    expected_base = set(vanilla_tag_entries.get(rsdb_tag.actor_triple(base_actor or ''), ()))
+                    expected_base.discard(rsdb_tag.SKIP_DROP_PRELOAD_TAG)
+                    if actual_tags != expected_base:
+                        raise ValueError(f'Cloned source actor RSDB/Tag mismatch for {actor} (base {base_actor}): {actual_tags} != {expected_base}')
+                elif actor.startswith(rsdb_tag.SHOP_DERIVED_PREFIXES):
+                    if 'GhostNpc' in actual_tags or rsdb_tag.SKIP_DROP_PRELOAD_TAG in actual_tags:
+                        raise ValueError(f'Unexpected RSDB/Tag on derived shop actor {actor}: {actual_tags}')
+                else:
+                    if rsdb_tag.SKIP_DROP_PRELOAD_TAG not in actual_tags:
+                        raise ValueError(f'Generated reward/drop actor missing skipDropPreLoad in RSDB/Tag: {actor}')
+                    if 'GhostNpc' in actual_tags:
+                        raise ValueError(f'Generated reward/drop actor leaked GhostNpc in RSDB/Tag: {actor}')
         if NOTHING_ACTOR in soul_actors:
             pouch_rows_nothing = {
                 row['__RowId']: row

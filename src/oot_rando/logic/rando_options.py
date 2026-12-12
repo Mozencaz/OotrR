@@ -118,9 +118,16 @@ OPTIONS = [
     Option('open_kakariko', 'World', 'Kakariko gate',
            (('closed', 'Closed (Zelda\'s Letter)', OK), ('zelda', 'Open after the letter', NO_ADAPTER),
             ('open', 'Open', OK)), 'closed',
-           'Choose whether the guard at the Kakariko gate to Death Mountain Trail requires Zelda\'s Letter '
-           'or leaves the gate open from the start. When open and quest rewards are shuffled, Zelda grants '
-           'a randomized item instead of Zelda\'s Letter.'),
+           'Open: the gate and the Death Mountain part of the Fire Stone quest start as after the '
+           'guard read Zelda\'s Letter. The castle visit and the Door of Time quest are unchanged. '
+           'The letter has no use left: with the quest rewards shuffled it leaves the item pool and '
+           'Zelda gives a shuffled item instead. To be confirmed in game.', experimental=('open',)),
+    Option('free_epona', 'World', 'Free Epona',
+           ((False, OK), (True, OK)), False,
+           'Adult Link can call Epona anywhere riding is allowed as soon as he has Epona\'s Song, '
+           'without the Lon Lon Ranch race: the first song makes her his horse (she only neighs), '
+           'play it again to call her.',
+           kind='bool'),
     Option('open_door_of_time', 'World', 'Door of Time open',
            ((False, OK), (True, OK)), False,
            'Opens the Door of Time from the start so the Master Sword can be pulled without the Spiritual '
@@ -411,7 +418,6 @@ OPTIONS = [
            kind='bool'),
     Option('no_escape_sequence', 'Quality of life', 'Skip the castle escape', ((False, OK), (True, NO_EVENT)), False, kind='bool'),
     Option('no_guard_stealth', 'Quality of life', 'Skip the castle stealth section', ((False, OK), (True, NO_EVENT)), False, kind='bool'),
-    Option('no_epona_race', 'Quality of life', 'Epona without the race', ((False, OK), (True, NO_EVENT)), False, kind='bool'),
     Option('fast_chests', 'Quality of life', 'Fast chest opening', ((False, OK), (True, OK)), False,
            'Removes slow chest opening cutscenes so items are granted right away.',
            kind='bool'),
@@ -532,7 +538,7 @@ UNRECORDED = {'spiritual_stones': 'all', 'door_of_time_requirement': 'song', 'bl
               'multi_piece_forging': False, 'forging_bag_upgrades': True, 'forging_scales': True,
               'forging_core_items': True, 'forging_fairy_spells': True, 'forging_elemental_arrows': True,
               'forging_membership_card': True, 'forging_cost_tier': 'normal',
-              'seed_pacing': 'balanced'}
+              'seed_pacing': 'balanced', 'free_epona': False}
 
 
 # Options that were on/off switches before: their old values still mean these choices (settings,
@@ -632,6 +638,10 @@ def freestanding_hearts_shuffled(options):
     return legacy_pieces(options.get(loose, 'off'))
 
 
+# The placeholder option replaced by free_epona; see recorded.
+RETIRED_EPONA = 'no_epona_race'
+
+
 def recorded(values):
     """``values`` without the options at their unrecorded value: what a seed stores and hashes."""
     stored = legacy_form(values)
@@ -646,9 +656,14 @@ def recorded(values):
         del stored[sword]
     # Keep an active 98-token goal explicit, as it was before 98 became the
     # default, so old seeds at that threshold keep their identity.
-    return {name: value for name, value in stored.items()
+    kept = {name: value for name, value in stored.items()
             if UNRECORDED.get(name) != value
             or (name in TOKEN_GOAL_MODES and stored.get(TOKEN_GOAL_MODES[name]) == 'tokens')}
+    # Every seed made before 12/12 recorded the never-built "Epona without the race"
+    # placeholder as False. Keep recording it, so those seeds keep their identity
+    # (validate drops it again when they are read back).
+    kept[RETIRED_EPONA] = False
+    return kept
 
 
 def stored_value(values, name):
@@ -706,7 +721,7 @@ def validate(values, supported_only=False):
         if values.pop(switch, False) is True:
             values[count] = 'random'
     # Drop retired no-op / superseded keys silently so saved drafts stay valid.
-    for retired in ('chest_matching', 'progressive_order', 'progressive_strict'):
+    for retired in ('chest_matching', 'progressive_order', 'progressive_strict', 'no_epona_race'):
         values.pop(retired, None)
     if values.get('spiritual_stones') == 'door':
         values['spiritual_stones'] = 'all'
@@ -907,7 +922,7 @@ REMAKE_ONLY = ('shuffle_chests', 'shuffle_remake_items',
                'gossip_stall_hints', 'gossip_stall_minutes', 'gossip_stall_followup', 'gossip_stall_mask',
                'multi_piece_forging', 'forging_bag_upgrades', 'forging_scales', 'forging_core_items',
                'forging_fairy_spells', 'forging_elemental_arrows', 'forging_membership_card',
-               'forging_cost_tier', 'seed_pacing')
+               'forging_cost_tier', 'seed_pacing', 'free_epona')
 
 
 STANDALONE_FORGING_OVERRIDES = {
@@ -1101,7 +1116,7 @@ def ap_settings(options, open_forest):
     """Settings of the AP rules (``logic.rules.Logic``) for remake options ``options``."""
     values = {name: options[name] for name in ('open_kakariko', 'open_door_of_time', 'door_of_time_requirement', 'zora_fountain',
                                                'spiritual_stones', 'gerudo_fortress', 'open_gerudo_valley_bridge',
-                                               'starting_age', 'bridge', 'trials',
+                                               'free_epona', 'starting_age', 'bridge', 'trials',
                                                'shuffle_ganon_bosskey', 'big_poe_count', 'big_poe_first_count', 'chicken_count',
                                                'free_scarecrow', 'shuffle_child_trade', 'logic_rules',
                                                'shuffle_master_sword', 'shuffle_gerudo_card',
