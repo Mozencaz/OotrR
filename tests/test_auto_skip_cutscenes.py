@@ -388,6 +388,58 @@ class AutoSkipCutscenesNupTest(unittest.TestCase):
             rep = verify.verify(NUP, seed_dir)
             self.assertTrue(rep['beatable'])
 
+    def test_adult_start_auto_skip_without_child_zelda_skip_preserves_castle_zelda_impa_and_malon_once(self):
+        # Regression test for adult_start + auto_skip_cutscenes=True + skip_child_zelda=False + vanilla songs/trade:
+        # 1. Dm_SY_BancChange_EscapeDungeon::Event4 (Step01) is guarded so beating Gohma after waking Talon (Step04)
+        #    never pulls Goto_HyruleCastle back to Step01/Step02 (which locked Zelda's Step04 trigger & Impa's Step01 spawn).
+        # 2. Goto_HyruleCastle::Event41 checks Malon's saved HaveTalked_Special flag so Malon never double-grants Weird Egg.
+        # 3. Goto_HyruleCastle_MeetZelda, Dm_HrlCastle_0050 (Zelda's Letter), and Dm_MelodyGet_Zelda (Impa's Lullaby) verify cleanly.
+        full_opts = dict(
+            rando_options.preset('ap_defaults'),
+            starting_age='adult',
+            open_door_of_time=True,
+            open_kakariko='open',
+            zora_fountain='open',
+            auto_skip_cutscenes=True,
+            skip_child_zelda=False,
+            shuffle_child_trade='vanilla',
+            shuffle_song_items='song',
+        )
+        settings = randomizer_core.Settings(
+            seed='adult-autoskip-child-castle-verify',
+            randomize_chests=False,
+            open_forest=True,
+            skip_chest_cutscenes=True,
+            auto_skip_cutscenes=True,
+            full=full_opts,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            seed_dir = Path(tmp) / 'seed_adult_castle'
+            manifest = randomizer_core.generate(NUP, seed_dir, settings)
+            rep = verify.verify(NUP, seed_dir)
+            self.assertTrue(rep['beatable'])
+            self.assertIn('malon_castle_egg_once', manifest['skips']['story_fixes'])
+
+            esc_chart = parse_flow(
+                decompress((seed_dir / 'romfs/Event/EventFlow/Dm_SY_BancChange_EscapeDungeon.bfevfl.zs').read_bytes(), self.d)
+            ).flowchart
+            esc_ev = {e.name: e for e in esc_chart.events}
+            self.assertEqual(esc_ev['Event1'].data.nxt.v.name, 'RandoArrivalForward0_0')
+
+            castle_chart = parse_flow(
+                decompress((seed_dir / 'romfs/Event/EventFlow/Goto_HyruleCastle.bfevfl.zs').read_bytes(), self.d)
+            ).flowchart
+            castle_ev = {e.name: e for e in castle_chart.events}
+            self.assertEqual(castle_ev['Event41'].data.actor_query.v.v, 'EventQueryIsGameDataBool')
+            self.assertEqual(
+                castle_ev['Event41'].data.params.data['GameDataName'],
+                'HaveTalked_Special.Goto_HyruleCastle_Goto_HyruleCastle_AfterMalonAppear_Event38',
+            )
+            # MeetZelda still runs Dm_HrlCastle_0035 -> 0045 -> 0050 and advances Goto_HyruleCastle=Complete & DoorOfTime=Step01
+            self.assertEqual(castle_ev['Event30'].data.params.data['StepName'], 'Complete')
+            self.assertEqual(castle_ev['Event32'].data.params.data['ChallengeName'], 'DoorOfTime')
+            self.assertEqual(castle_ev['Event32'].data.params.data['StepName'], 'Step01')
+
 
 if __name__ == '__main__':
     unittest.main()
