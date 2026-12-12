@@ -693,6 +693,27 @@ class LogicDebuggerTests(unittest.TestCase):
             self.assertEqual(eng.current_inventory.get("Bow"), 1)
             self.assertEqual(eng.current_inventory.get("Fire Arrows"), 1)
 
+    def test_signs_category_and_chaos_exporter_bucket_samples(self) -> None:
+        from oot_rando.chaos_tester.exporter import generate_markdown_report
+        from oot_rando.debugger.engine import check_category_from_id
+
+        self.assertEqual(check_category_from_id("KokiriForest#signs#12912552292955267819"), "signs")
+        self.assertEqual(check_category_from_id("sign#KF_sign_15"), "signs")
+
+        md = generate_markdown_report({
+            "config": {"backend": "cuda_turbo", "profile": "max_chaos"},
+            "stats": {
+                "completed_seeds": 10000,
+                "cpu_exact_seeds": 3,
+                "gpu_seeds": 9997,
+                "archetypes_compiled": 75,
+                "bucket_samples": 75,
+            },
+            "bucket_totals": {"filler_rupee_blue_5": 7500},
+        }, Path("."))
+        self.assertIn("`75` Compiled Archetype Pools", md)
+        self.assertIn("| `filler_rupee_blue_5` | `7,500` | `100.00%` | `100.00` |", md)
+
 
 if __name__ == "__main__":
     unittest.main()

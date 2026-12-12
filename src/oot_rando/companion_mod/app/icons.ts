@@ -1024,7 +1024,7 @@ const POUCH_LABELS: { readonly [actor: string]: string } = {
   "Obj_Token_Gold": "Gold Skulltula Token",
   "Item_Rando_MasterSword": "Master Sword",
   "Item_Rando_Nothing": "Nothing",
-  "Obj_ScrubBusinessSeed": "Deku Seeds"
+  "Obj_ScrubBusinessSeed": "Scrub Seed"
 };
 
 const DUNGEON_LABELS: { readonly [key: string]: string } = {

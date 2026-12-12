@@ -208,8 +208,21 @@ def generate_markdown_report(
     if buckets:
         tot_items = max(1, sum(buckets.values()))
         arch_done = int(stats.get("archetypes_compiled", 0))
-        sample_n = max(1, arch_done if (cfg.get("backend") == "cuda_turbo" and cpu_done == 0) else cpu_done)
-        sample_lbl = f"`{arch_done:,}` Compiled Archetype Pools" if (cfg.get("backend") == "cuda_turbo" and cpu_done == 0) else f"`{cpu_done:,}` Exact CPU Seeds"
+        bucket_samples = int(stats.get("bucket_samples", 0))
+        if bucket_samples > 0:
+            sample_n = bucket_samples
+            sample_lbl = (
+                f"`{arch_done:,}` Compiled Archetype Pools"
+                if cfg.get("backend") == "cuda_turbo" and arch_done > 0
+                else f"`{bucket_samples:,}` Exact CPU Seeds"
+            )
+        else:
+            sample_n = max(1, arch_done if (cfg.get("backend") == "cuda_turbo" and arch_done > 0) else cpu_done)
+            sample_lbl = (
+                f"`{arch_done:,}` Compiled Archetype Pools"
+                if (cfg.get("backend") == "cuda_turbo" and arch_done > 0)
+                else f"`{cpu_done:,}` Exact CPU Seeds"
+            )
         lines.extend([
             "",
             f"## 7. Placed Item Distribution ({sample_lbl}, `{tot_items:,}` Checks)",

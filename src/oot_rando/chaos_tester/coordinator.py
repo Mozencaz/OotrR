@@ -167,6 +167,7 @@ class ChaosCoordinator:
         self._bottleneck_counts: Counter[str] = Counter()
 
         self._bucket_totals: Counter[str] = Counter()
+        self._bucket_samples = 0
         self._throughput_history: deque[tuple[float, float, float]] = deque(maxlen=180)
         self._hard_clusters: dict[str, dict[str, Any]] = {}
         self._precheck_clusters: dict[str, dict[str, Any]] = {}
@@ -342,8 +343,11 @@ class ChaosCoordinator:
                     self._multi_attempt_seeds += 1
             if swaps > self._max_swaps_seen:
                 self._max_swaps_seen = swaps
-            for bk, cnt in (res.get("buckets") or {}).items():
-                self._bucket_totals[bk] += int(cnt)
+            bks = res.get("buckets") or {}
+            if bks:
+                self._bucket_samples += 1
+                for bk, cnt in bks.items():
+                    self._bucket_totals[bk] += int(cnt)
 
             # Track top hardest near-deadlock passing outliers
             complexity_score = attempts * 1000 + swaps * 25 + spheres
@@ -454,6 +458,7 @@ class ChaosCoordinator:
                     "cuda_seeds": self._cuda_seeds,
                     "cuda_kernel_ms": round(self._cuda_kernel_ms_total, 2),
                     "archetypes_compiled": self._archetypes_compiled,
+                    "bucket_samples": self._bucket_samples,
                     "arena_mb": round(self._arena_mb, 2),
                     "process_rss_gb": rss_gb,
                     "ram_available_gb": ram_avail_gb,
@@ -706,8 +711,11 @@ class ChaosCoordinator:
                             self._archetypes_compiled += 1
                             self._arena_mb = arena.used_bytes / (1024.0 * 1024.0)
                             if config.backend == "cuda_turbo":
-                                for bk, cnt in (res.get("pool_buckets") or {}).items():
-                                    self._bucket_totals[bk] += int(cnt)
+                                pbks = res.get("pool_buckets") or {}
+                                if pbks:
+                                    self._bucket_samples += 1
+                                    for bk, cnt in pbks.items():
+                                        self._bucket_totals[bk] += int(cnt)
                     else:
                         # Record precheck rejection or compile error directly
                         res["origin"] = "archetype_prepare"
