@@ -5,7 +5,11 @@ import zstandard as zstd
 from oot_rando.formats.byml_codec import c_string
 
 
-def sarc(data):
+_SARC_UNPACK_HOOK = None
+_DECOMPRESS_HOOK = None
+
+
+def _sarc_raw(data):
     if data[:4] != b'SARC':
         raise ValueError('Expected SARC')
     header = struct.unpack_from('<H', data, 4)[0]
@@ -21,19 +25,43 @@ def sarc(data):
     return result
 
 
+def sarc(data):
+    if _SARC_UNPACK_HOOK is not None:
+        return _SARC_UNPACK_HOOK(data)
+    return _sarc_raw(data)
+
+
 def dictionaries(nup):
     return sarc(zstd.ZstdDecompressor().decompress(nup.read(nup.latest('romfs/Pack/ZsDic.pack.zs'))))
 
 
-def decompress(data, dictionaries):
+_LAST_ZSTD_DICT_MAP = None
+
+
+def _decompress_raw(data, dictionaries):
+    global _LAST_ZSTD_DICT_MAP  # noqa: PLW0603
     ident = zstd.get_frame_parameters(data).dict_id
     if ident:
-        for raw in dictionaries.values():
-            dic = zstd.ZstdCompressionDict(raw)
-            if dic.dict_id() == ident:
-                return zstd.ZstdDecompressor(dict_data=dic).decompress(data)
+        cached = _LAST_ZSTD_DICT_MAP
+        if cached is not None and cached[0] is dictionaries:
+            dmap = cached[1]
+        else:
+            dmap = {}
+            for raw in dictionaries.values():
+                cdic = zstd.ZstdCompressionDict(raw)
+                dmap[cdic.dict_id()] = cdic
+            _LAST_ZSTD_DICT_MAP = (dictionaries, dmap)
+        dic = dmap.get(ident)
+        if dic is not None:
+            return zstd.ZstdDecompressor(dict_data=dic).decompress(data)
         raise ValueError(f'Missing dictionary {ident}')
     return zstd.ZstdDecompressor().decompress(data)
+
+
+def decompress(data, dictionaries):
+    if _DECOMPRESS_HOOK is not None:
+        return _DECOMPRESS_HOOK(data, dictionaries)
+    return _decompress_raw(data, dictionaries)
 
 
 class Byml:
