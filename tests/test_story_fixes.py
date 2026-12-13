@@ -701,7 +701,8 @@ class GameFlows(unittest.TestCase):
             self.assertNotEqual(after.cases[0].v.name, event)    # past it: skipped
         colossus = events['Event82'].data.nxt.v.data             # after the Colossus presentation
         self.assertEqual(colossus.params.data, {'GameDataName': 'SageOfSpirit_IsAfter_Step04_Exp'})
-        self.assertEqual({e for e, _, _ in guarded}, {'Event44', 'Event45', 'Event76'})
+        self.assertEqual({e for e, _, _ in guarded},
+                         {'Event44', 'Event45', 'Event49', 'Event76', 'Event126', 'Event176'})
         self.check_kept(source, raw)
 
     def test_water_quest_never_moves_back_past_the_letter(self):
@@ -728,14 +729,51 @@ class GameFlows(unittest.TestCase):
 
     def test_trail_and_market_arrivals_keep_their_quests(self):
         steps = self.steps()
-        for path, event in ((s.FIRE_STONE_FLOW, 'Event156'), (s.CASTLE_FLOW, 'Event51')):
+        for path, expected_events in (
+            (s.FIRE_STONE_FLOW, {'Event156'}),
+            (s.CASTLE_FLOW, {'Event14', 'Event46', 'Event51', 'Event88'}),
+            (s.ESCAPE_FLOW, {'Event4', 'Event51', 'Event208'}),
+            (s.ARRIVE_FLOW, {'Event44', 'Event45', 'Event49', 'Event76', 'Event126', 'Event176'}),
+            *((tp, {'Event121'}) for tp in s.TALON_FLOWS),
+        ):
             with self.subTest(path=path):
                 source = self.read(path)
                 raw, guarded = s.first_arrival_forward(path, source, steps)
-                self.assertIn(event, {e for e, _, _ in guarded})
+                self.assertTrue(expected_events <= {e for e, _, _ in guarded}, (path, guarded))
                 self.check_kept(source, raw)
         files, report = s.keep_first_arrivals_forward(self.read, self.read('RSDB/Challenge.Product.111.rstbl.byml.zs'))
         self.assertEqual(set(files), set(s.FIRST_ARRIVAL_REQUESTS))
+
+    def test_castle_escape_and_malon_egg_never_roll_castle_quest_backwards_or_double_grant(self):
+        from oot_rando.patching import child_castle_skip, owl_advice
+        steps = self.steps()
+        # 1. Escape flow: owl_advice.field_step_after_escape + first_arrival_forward keeps Step01 & Step02 guarded
+        esc_raw, _ = owl_advice.field_step_after_escape(self.read(s.ESCAPE_FLOW), steps)
+        esc_raw, esc_guarded = s.first_arrival_forward(s.ESCAPE_FLOW, esc_raw, steps)
+        self.assertIn(('Event4', 'Step01', 'Goto_HyruleCastle_IsAfter_Step01_Exp'), esc_guarded)
+        self.assertIn(('Event4', 'Step01', 'Goto_HyruleCastle_IsCompleted_Exp'), esc_guarded)
+        esc_events = self.chart(esc_raw)
+        # Event1 (Deku Tree Complete) now enters RandoArrivalForward0_0 -> RandoArrivalForward1_0 -> Event4 -> RandoOwlFieldStep02Guard_0
+        self.assertEqual(esc_events['Event1'].data.nxt.v.name, 'RandoArrivalForward0_0')
+        self.assertEqual(esc_events['Event4'].data.nxt.v.name, 'RandoOwlFieldStep02Guard_0')
+
+        # 2. Castle flow: malon_castle_egg_once switches Event41 to saved HaveTalked_Special flag and composes with skip_child_zelda
+        castle_orig = self.read(s.CASTLE_FLOW)
+        castle_patched, rep = s.malon_castle_egg_once(castle_orig)
+        self.assertEqual(rep, {'flow': s.CASTLE_FLOW, 'switch': 'Event41', 'flag': s.MALON_CASTLE_GIFT_GIVEN})
+        with self.assertRaises(ValueError):
+            s.malon_castle_egg_once(castle_patched)
+        c_events = self.chart(castle_patched)
+        self.assertEqual(c_events['Event41'].data.actor_query.v.v, 'EventQueryIsGameDataBool')
+        self.assertEqual(dict(c_events['Event41'].data.params.data),
+                         {'GameDataName': s.MALON_CASTLE_GIFT_GIVEN, 'Index': -1})
+        self.assertEqual(c_events['Event41'].data.cases[0].v.name, 'Event89')
+        self.assertEqual(c_events['Event41'].data.cases[1].v.name, 'Event189')
+        # Composes cleanly with owl_advice, child_castle_skip, and first_arrival_forward
+        composed, _ = owl_advice.skip_first_field_advice(castle_patched)
+        composed, _ = child_castle_skip.guard_flow(s.CASTLE_FLOW, composed, steps)
+        composed, c_guarded = s.first_arrival_forward(s.CASTLE_FLOW, composed, steps)
+        self.assertEqual({ev for ev, _, _ in c_guarded}, {'Event14', 'Event46', 'Event51', 'Event88'})
 
     def test_arrival_expressions_exist(self):
         from oot_rando.patching.quest_guard import check_expressions, after_expression
@@ -753,8 +791,8 @@ class GameFlows(unittest.TestCase):
         bools = {e['Hash'] for e in data['Bool']}
         exps = {e['Hash'] for e in data['BoolExp']}
         stone_flags = tuple(s.STONE_FLAG_PREFIX + stone for stone in s.STONE_SETS['all'])
-        for name in (s.DARUNIA_GIFT_PLAYED, s.TALON_AWAKE, s.SECOND_MALON, s.BRIDGE_CLOSED, s.CLOCK_FLAG,
-                     s.LIGHT_ARROWS_PLAYED, s.PRELUDE_MEDAL) + stone_flags + s.LIGHT_ARROWS_MEDALS:
+        for name in (s.DARUNIA_GIFT_PLAYED, s.TALON_AWAKE, s.SECOND_MALON, s.MALON_CASTLE_GIFT_GIVEN,
+                     s.BRIDGE_CLOSED, s.CLOCK_FLAG, s.LIGHT_ARROWS_PLAYED, s.PRELUDE_MEDAL) + stone_flags + s.LIGHT_ARROWS_MEDALS:
             self.assertIn(murmur3(name), bools, name)
         for name in (s.AFTER_SARIA_PLAY, s.SHEIK_PRESENCE, s.DOOR_STARTED, s.DOOR_BEFORE_ESCAPE,
                      s.FIRE_QUEST_STARTED, s.DOOR_PAST_SREP, s.PRELUDE_LATER_STEP):
