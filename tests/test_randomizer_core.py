@@ -72,7 +72,8 @@ class SettingsTests(unittest.TestCase):
         # the freestanding heart pieces with the freestanding items and Biggoron's Sword with the quest rewards.
         settings = full_settings(spiritual_stones='all', keep_minor_when_full=True, big_poe_count=10,
                                  shuffle_boss_hearts=False, shuffle_freestanding_hearts=False,
-                                 shuffle_biggoron_sword=False)
+                                 shuffle_biggoron_sword=False, shuffle_npc_gifts=False,
+                                 shuffle_child_trade='vanilla')
         self.assertEqual(settings.full['spiritual_stones'], 'all')
         self.assertNotIn('spiritual_stones', settings.to_dict()['full'])
         self.assertEqual(settings_identity(settings, generator_version='0.12.0'), BEFORE_SPIRITUAL_STONES)

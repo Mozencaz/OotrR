@@ -205,7 +205,8 @@ class Units(unittest.TestCase):
             self.assertEqual(rando_options.CATEGORY_OPTIONS[category][0][0], option)
 
     def test_enabled_sources_and_scope(self):
-        values = dict(rando_options.defaults(), tokensanity='dungeons', shuffle_npc_gifts=True)
+        values = dict(rando_options.defaults(), tokensanity='dungeons', shuffle_npc_gifts=True,
+                      shuffle_child_trade='vanilla')
         sources = enabled_sources(values)
         # Boss heart containers and freestanding heart pieces are shuffled by default.
         self.assertEqual(sources, {'skulltula': 'dungeons', 'npc': 'all', 'bossheart': 'all',
@@ -213,10 +214,13 @@ class Units(unittest.TestCase):
         self.assertTrue(source_in_scope({'source': 'skulltula', 'folder': 'ForestTemple'}, sources))
         self.assertFalse(source_in_scope({'source': 'skulltula', 'folder': 'KokiriForest'}, sources))
         self.assertFalse(source_in_scope({'source': 'shop', 'folder': 'Market'}, sources))
+        # Character gifts and child trading (Weird Egg, Zelda's Letter) too since 0.12.47.
         self.assertEqual(enabled_sources(rando_options.defaults()),
-                         {'bossheart': 'all', 'freestanding_heart': 'all', 'biggoron': 'all'})
+                         {'bossheart': 'all', 'freestanding_heart': 'all', 'biggoron': 'all', 'npc': 'all',
+                          'child_trade': 'all', 'zelda_letter': 'all'})
         self.assertEqual(enabled_sources(dict(rando_options.defaults(), shuffle_boss_hearts=False,
-                                              shuffle_freestanding_hearts=False, shuffle_biggoron_sword=False)), {})
+                                              shuffle_freestanding_hearts=False, shuffle_biggoron_sword=False,
+                                              shuffle_npc_gifts=False, shuffle_child_trade='vanilla')), {})
 
     def test_options_and_yaml(self):
         values = rando_options.preset('everything')
@@ -354,7 +358,8 @@ class Integration(unittest.TestCase):
         self.assertEqual(sum('Bombchu' in k for k in kept), 1, kept)      # any pack does (has_bombchus)
         self.assertEqual(sum('Deku Nut' in k for k in kept), 1, kept)
         self.assertLessEqual(len(kept), 11, kept)
-        options, result = self.plan({'shopsanity': 'all'}, 'shops8')
+        # Character gifts off: Link the Goron's tunic would be a second Goron Tunic.
+        options, result = self.plan({'shopsanity': 'all', 'shuffle_npc_gifts': False}, 'shops8')
         self.assertEqual(sum(p['source'] == 'shop' for p in result['placements']), len(shops))
         rewards = Counter(p['item'] for p in result['placements'])
         self.assertEqual(rewards['Goron Tunic'], 1)

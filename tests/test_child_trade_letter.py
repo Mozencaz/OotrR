@@ -28,7 +28,8 @@ class ChildTradeLetterTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.data = World()
-        options = dict(rando_options.defaults(), shuffle_quest_rewards=True)
+        # Child trading vanilla on purpose (the default is Shuffled since 0.12.47).
+        options = dict(rando_options.defaults(), shuffle_quest_rewards=True, shuffle_child_trade='vanilla')
         cls.c = prepare(cls.data, options, {}, [], 'child-trade', True, extra=quest_sources())
 
     def test_letter_stays_with_zelda(self):
@@ -52,10 +53,11 @@ class ChildTradeLetterTests(unittest.TestCase):
 
     def test_only_a_vanilla_child_trade_keeps_it(self):
         letter = quest_sources()[LETTER]
-        self.assertTrue(kept_for_child_trade(letter, rando_options.defaults()))
+        vanilla = dict(rando_options.defaults(), shuffle_child_trade='vanilla')
+        self.assertTrue(kept_for_child_trade(letter, vanilla))
         for value in ('shuffle', 'skip_child_zelda'):
             self.assertFalse(kept_for_child_trade(letter, dict(rando_options.defaults(), shuffle_child_trade=value)))
-        self.assertFalse(kept_for_child_trade(quest_sources()[SARIA], rando_options.defaults()))
+        self.assertFalse(kept_for_child_trade(quest_sources()[SARIA], vanilla))
 
 
 

@@ -61,7 +61,7 @@ class Options(unittest.TestCase):
     def test_defaults(self):
         values = rando_options.defaults()
         self.assertEqual((values['shuffle_child_trade'], values['adult_trade'], values['shuffle_biggoron_sword']),
-                         ('vanilla', 'vanilla', True))
+                         ('shuffle', 'vanilla', True))   # child trading Shuffled by default since 0.12.47
         self.assertTrue(rando_options.BY_NAME['shuffle_child_trade'].supported('shuffle'))
         self.assertFalse(rando_options.BY_NAME['shuffle_child_trade'].supported('skip_child_zelda'))
         self.assertTrue(rando_options.BY_NAME['adult_trade'].supported('shuffle'))
@@ -96,11 +96,12 @@ class Families(unittest.TestCase):
         self.assertEqual([source_family(e) for e in (malon, letter, anju, biggoron)],
                          ['child_trade', 'zelda_letter', 'adult_trade', 'biggoron'])
         vanilla = enabled_sources(options(shuffle_npc_gifts=True, shuffle_quest_rewards=True,
-                                          shuffle_biggoron_sword=False))
+                                          shuffle_biggoron_sword=False, shuffle_child_trade='vanilla'))
         self.assertFalse(any(source_in_scope(e, vanilla) for e in (malon, anju, biggoron)))
         # Zelda's spot stays in play with the quest rewards (kept at Zelda: kept_for_child_trade).
         self.assertTrue(source_in_scope(letter, vanilla))
-        self.assertFalse(source_in_scope(letter, enabled_sources(options(shuffle_quest_rewards=False))))
+        self.assertFalse(source_in_scope(letter, enabled_sources(options(shuffle_quest_rewards=False,
+                                                                         shuffle_child_trade='vanilla'))))
         shuffled = enabled_sources(options(shuffle_child_trade='shuffle', adult_trade='reduced'))
         self.assertTrue(all(source_in_scope(e, shuffled) for e in (malon, letter, anju, biggoron)))
         trade = {'source': 'npc', 'ap': [], 'guards': ['Souls|LW Grog Trade Cojiro'], 'folder': 'LostWood'}

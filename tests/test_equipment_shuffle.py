@@ -15,7 +15,9 @@ class EquipmentOptions(unittest.TestCase):
                              ('shuffle_gerudo_card', 'gerudo_card')]:
             with self.subTest(name=name):
                 self.assertFalse(rando_options.defaults()[name])
-                options = rando_options.validate({name: True}, supported_only=True)
+                # Character gifts and child trading off (on by default): only this option's source.
+                options = rando_options.validate({name: True, 'shuffle_npc_gifts': False,
+                                                  'shuffle_child_trade': 'vanilla'}, supported_only=True)
                 self.assertEqual(enabled_sources(options), {source: 'all'})
                 restored, ignored = rando_options.from_ap_yaml(to_ap_yaml(options))
                 self.assertEqual(ignored, [])
