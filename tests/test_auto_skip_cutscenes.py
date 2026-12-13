@@ -87,10 +87,20 @@ class AutoSkipCutscenesNupTest(unittest.TestCase):
         self.assertEqual({name: flags[name] for name in house_flags}, house_flags)
 
     def test_timeline_cutscene_count_and_exclusions(self):
-        self.assertEqual(len(self.tl_ids), 85)
+        self.assertEqual(len(self.tl_ids), 99)
         self.assertIn('Dm_Kokiri_0000', self.tl_ids)
         self.assertIn('Dm_Kokiri_0030', self.tl_ids)
         self.assertIn('Dm_Deku_BossIn', self.tl_ids)
+        for movie_id in (
+            'Dm_Kakariko_0025',
+            'Dm_Kokiri_0095',
+            'Dm_HrlCastle_0045',
+            'Dm_LostWood_0021',
+            'Dm_TimeTemple_0095',
+            'Dm_TimeTemple_0115',
+            'Dm_MelodyGet_Sun_01',
+        ):
+            self.assertIn(movie_id, self.tl_ids)
         for tl in self.tl_ids:
             self.assertFalse(tl.startswith(('Dm_Ending_', 'Dm_StaffCredit_', 'Dm_Title_')))
 
@@ -617,6 +627,64 @@ class AutoSkipCutscenesNupTest(unittest.TestCase):
                     and ev.data.actor_action.v.v == 'EventEventFadeIn'):
                 self.assertIs(ev.data.params.data.get('IsNoPlayAnime'), True, ev.name)
                 self.assertIs(ev.data.params.data.get('IsWaitEnd'), True, ev.name)
+
+    def test_post_volvagia_kakariko_and_prerendered_movie_cutscenes_auto_skipped(self):
+        # 1. Post-Volvagia Kakariko Death Mountain cloud-clearing movie (FireTemple_SageOfFire_Kakariko
+        #    -> Event20: Dm_Kakariko_0025) and Goddess creation movie (Event315: Dm_Kokiri_0095)
+        patched_esc, rep_esc = auto_skip_cutscenes.patch_flow(
+            'Dm_SY_BancChange_EscapeDungeon',
+            self._raw_flow('Dm_SY_BancChange_EscapeDungeon'),
+            self.tl_ids,
+            self.mixed,
+        )
+        self.assertIn('Event20:Dm_Kakariko_0025', rep_esc['timelines'])
+        self.assertIn('Event315:Dm_Kokiri_0095', rep_esc['timelines'])
+        self.assertIn('RandoAutoFadeIn_Event20', rep_esc['fade_ins'])
+        self.assertIn('RandoAutoFadeIn_Event315', rep_esc['fade_ins'])
+        self.assertIn('Event35', rep_esc['banc_guards'])
+
+        esc_chart = parse_flow(patched_esc).flowchart
+        esc_ev = {e.name: e for e in esc_chart.events}
+        self.assertEqual(esc_ev['Event20'].data.actor.v.identifier.name, 'GameDataActor')
+        self.assertEqual(esc_ev['Event20'].data.actor_action.v.v, 'EventTriggerSetGameDataBool')
+        self.assertEqual(
+            dict(esc_ev['Event20'].data.params.data),
+            {'GameDataName': 'HavePlayedEvent.Dm_Kakariko_0025', 'Index': -1, 'Value': True},
+        )
+        # Verify exact post-Volvagia Kakariko -> SageRoom chain:
+        # Event20 -> RandoAutoFadeIn_Event20 -> RandoWaitCloseLoading_Event35 -> RandoLoadingUnloadSettle_Event35 -> Event35
+        fade_20 = esc_ev['RandoAutoFadeIn_Event20']
+        self.assertEqual(esc_ev['Event20'].data.nxt.v.name, 'RandoAutoFadeIn_Event20')
+        self.assertEqual(dict(fade_20.data.params.data), qol_patches.SKIP_FADE_IN_PARAMS)
+        self.assertEqual(fade_20.data.nxt.v.name, 'RandoWaitCloseLoading_Event35')
+        self.assertEqual(esc_ev['RandoWaitCloseLoading_Event35'].data.nxt.v.name, 'RandoLoadingUnloadSettle_Event35')
+        self.assertEqual(esc_ev['RandoLoadingUnloadSettle_Event35'].data.nxt.v.name, 'Event35')
+        self.assertEqual(esc_ev['Event35'].data.params.data['NextBanc'], 'SageRoom')
+        self.assertEqual(esc_ev['Event35'].data.params.data['BootEventName'], 'FireTemple_SageOfFire_SageRoom')
+
+        # 2. All other RecordMovieTimelineEvent cutscenes (AllSage, Goto_HyruleCastle, SageOfForest, RoyalFamilyTomb)
+        for fname, expected_tls in (
+            ('AllSage', ('Event13:Dm_TimeTemple_0095', 'Event16:Dm_TimeTemple_0115')),
+            ('Goto_HyruleCastle', ('Event23:Dm_HrlCastle_0045',)),
+            ('SageOfForest', ('Event170:Dm_LostWood_0021',)),
+            (
+                'GimmickFlow_RoyalFamilyTomb',
+                (
+                    'Event56:Dm_MelodyGet_Sun_01',
+                    'Event5:Dm_MelodyGet_Sun_04',
+                    'Event59:Dm_MelodyGet_Sun_05',
+                    'Event60:Dm_MelodyGet_Sun_06',
+                    'Event21:Dm_MelodyGet_Sun_07',
+                    'Event34:Dm_MelodyGet_Sun_08',
+                    'Event46:Dm_MelodyGet_Sun_09',
+                    'Event48:Dm_MelodyGet_Sun_10',
+                ),
+            ),
+        ):
+            _, rep = auto_skip_cutscenes.patch_flow(fname, self._raw_flow(fname), self.tl_ids, self.mixed)
+            self.assertIsNotNone(rep, fname)
+            for exp_tl in expected_tls:
+                self.assertIn(exp_tl, rep.get('timelines', ()), f'{fname} missing {exp_tl}')
 
 
 if __name__ == '__main__':
