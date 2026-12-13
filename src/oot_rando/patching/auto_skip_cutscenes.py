@@ -4,9 +4,9 @@ When ``auto_skip_cutscenes`` is enabled, two deterministic passes run over the
 game's ``EventFlow`` resources (after story/song/item patches and before
 ``complete_event_info``):
 
-1. **Timeline movies (85 gameplay ``Dm_*`` ``TimelineEvent``s)**:
+1. **Timeline and pre-rendered movie cutscenes (99 gameplay ``Dm_*`` ``TimelineEvent`` / ``RecordMovieTimelineEvent`` rows)**:
    Every ``EventSystemActor.EventTransition`` to a non-ending ``Dm_*`` timeline
-   movie (leaving ``Dm_Ending_*``, ``Dm_StaffCredit_*``, and ``Dm_Title_*``
+   or pre-rendered video movie (leaving ``Dm_Ending_*``, ``Dm_StaffCredit_*``, and ``Dm_Title_*``
    intact) is replaced in place by ``GameDataActor.EventTriggerSetGameDataBool``
    setting ``HavePlayedEvent.<EventName> = True``. Any downstream
    ``EventQueryIsEventSkipedMostRecent`` switch for that transition is routed to
@@ -55,6 +55,14 @@ EXCLUDED_TIMELINE_PREFIXES = (
     'Dm_StaffCredit_',
     'Dm_Title_',
 )
+
+# Pre-rendered video cutscenes (``RecordMovieTimelineEvent``, e.g. ``Dm_Kakariko_0025``
+# post-Volvagia Death Mountain cloud clearing, ``Dm_Kokiri_0095`` Goddesses creation,
+# ``Dm_HrlCastle_0045`` drawbridge escape, ``Dm_LostWood_0021`` Saria bridge flashback,
+# ``Dm_TimeTemple_0095``/``0115`` Sheik->Zelda & crystal capture, and ``Dm_MelodyGet_Sun_*``
+# Royal Tomb sunrise/sunset movies) store ``TimelineFileNameSyncMovie`` and/or
+# ``EventFileType == 1346686053`` instead of ``TimelineFileName``.
+RECORD_MOVIE_EVENT_FILE_TYPE = 1346686053
 
 EXCLUDED_DM_FLOW_PREFIXES = (
     'Dm_SY_',
@@ -274,13 +282,15 @@ def flow_name_from_path(path: str) -> str | None:
 
 
 def timeline_cutscene_ids(event_settings_raw: bytes) -> tuple[str, ...]:
-    """Sorted gameplay ``Dm_*`` ``TimelineEvent`` row IDs (excluding ending/credits/title)."""
+    """Sorted gameplay ``Dm_*`` timeline and pre-rendered movie ``EventSetting`` row IDs."""
     found = set()
     for row in Byml(event_settings_raw).root:
         row_id = row.get('__RowId', '')
         if (row_id.startswith('Dm_')
-                and row.get('TimelineFileName')
-                and not row_id.startswith(EXCLUDED_TIMELINE_PREFIXES)):
+                and not row_id.startswith(EXCLUDED_TIMELINE_PREFIXES)
+                and (row.get('TimelineFileName')
+                     or row.get('TimelineFileNameSyncMovie')
+                     or row.get('EventFileType') == RECORD_MOVIE_EVENT_FILE_TYPE)):
             found.add(row_id)
     return tuple(sorted(found))
 
