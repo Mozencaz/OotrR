@@ -776,14 +776,21 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None, 
         return {}
     event = shop_event = None
     actor_info_by_id = {row['__RowId']: row for row in tables['ActorInfo']} if 'ActorInfo' in tables else None
+    std_pack_cache = {}
+    proto_rows_cache = {}
     new = {}
     for index, record in enumerate(records):
         if progress and index % 20 == 0:
             progress(f'Building first-collection actors: {index + 1}/{len(records)}')
         if record.get('kind') == 'shop':
             standard = record['original_reward_actor']
-            raw, template = build_pack(standard, read_pack, byml_codec, actor_info_by_id=actor_info_by_id)
-            files = sarc(raw)
+            cached_std = std_pack_cache.get(standard)
+            if cached_std is None:
+                raw, template = build_pack(standard, read_pack, byml_codec, actor_info_by_id=actor_info_by_id)
+                cached_std = (sarc(raw), template)
+                std_pack_cache[standard] = cached_std
+            files = dict(cached_std[0])
+            template = cached_std[1]
             document = byml_codec.load(files.pop(f'Actor/{standard}.engine__actor__ActorParam.bgyml'))
             if SHOP_AI_MEMBER not in files:
                 raise ValueError('Shop item AI missing from the shop model.')
@@ -813,6 +820,8 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None, 
                 record['actor'],
                 extra_heap=0x10000,
                 min_heap=len(shop_sarc) * 2 + 0x40000,
+                proto_cache=proto_rows_cache,
+                sort_tables=False,
             )
             continue
         if event is None:
@@ -823,8 +832,13 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None, 
         standard = DROP_PREFIX + record['canonical']
         if record.get('underwater'):
             standard = underwater_actor(standard)
-        raw, template = build_pack(standard, read_pack, byml_codec, actor_info_by_id=actor_info_by_id)
-        files = sarc(raw)
+        cached_std = std_pack_cache.get(standard)
+        if cached_std is None:
+            raw, template = build_pack(standard, read_pack, byml_codec, actor_info_by_id=actor_info_by_id)
+            cached_std = (sarc(raw), template)
+            std_pack_cache[standard] = cached_std
+        files = dict(cached_std[0])
+        template = cached_std[1]
         old_path = f'Actor/{standard}.engine__actor__ActorParam.bgyml'
         document = byml_codec.load(files.pop(old_path))
         components = document['root']['Components']
@@ -901,19 +915,44 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None, 
             record['actor'],
             extra_heap=0x40000 if drop_ref is not None else 0x10000,
             min_heap=len(once_sarc) * 2 + 0x40000,
+            proto_cache=proto_rows_cache,
+            sort_tables=False,
         )
+    for rows in tables.values():
+        rows.sort(key=lambda row: row['__RowId'])
     return new
 
 
-def _alias_rows(tables, standard, actor, *, extra_heap=0, min_heap=0):
+def _alias_rows(tables, standard, actor, *, extra_heap=0, min_heap=0, proto_cache=None, sort_tables=True):
     """RSDB rows of ``actor``: those of the derived reward ``standard``, renamed."""
+    if proto_cache is not None:
+        protos = proto_cache.get(standard)
+        if protos is None:
+            # add_rsdb_rows appends a fresh row dict and never mutates existing rows.
+            scratch = {name: [row for row in rows if row['__RowId'] != standard]
+                       for name, rows in tables.items()}
+            add_rsdb_rows(scratch, [standard])
+            protos = {name: next(row for row in s_rows if row['__RowId'] == standard)
+                      for name, s_rows in scratch.items()}
+            proto_cache[standard] = protos
+        for name, rows in tables.items():
+            row = copy.deepcopy(protos[name])
+            row['__RowId'] = actor
+            if name == 'ActorInfo' and isinstance(row.get('InstanceHeapSize'), int):
+                row['InstanceHeapSize'] = max(row['InstanceHeapSize'] + extra_heap, min_heap)
+            rows.append(row)
+        if sort_tables:
+            for rows in tables.values():
+                rows.sort(key=lambda row: row['__RowId'])
+        return
+
     # Reuse the existing derived-row builder under a temporary name, then
     # rename only those freshly appended rows. Their reward metadata stays.
     existing = {name: {row['__RowId'] for row in rows} for name, rows in tables.items()}
     if any(standard in ids for ids in existing.values()):
         # A standard derived reward might already be needed by another
-        # location. Build rows in an isolated copy and copy only the alias.
-        scratch = {name: [copy.deepcopy(row) for row in rows if row['__RowId'] != standard]
+        # location. Build rows in an isolated shallow list and copy only the alias.
+        scratch = {name: [row for row in rows if row['__RowId'] != standard]
                    for name, rows in tables.items()}
         add_rsdb_rows(scratch, [standard])
         for name, rows in scratch.items():
@@ -929,8 +968,9 @@ def _alias_rows(tables, standard, actor, *, extra_heap=0, min_heap=0):
             row['__RowId'] = actor
             if name == 'ActorInfo' and isinstance(row.get('InstanceHeapSize'), int):
                 row['InstanceHeapSize'] = max(row['InstanceHeapSize'] + extra_heap, min_heap)
-    for rows in tables.values():
-        rows.sort(key=lambda row: row['__RowId'])
+    if sort_tables:
+        for rows in tables.values():
+            rows.sort(key=lambda row: row['__RowId'])
 
 
 SOLD_OUT_BOARD = 'Shop_Board_SoldOut'

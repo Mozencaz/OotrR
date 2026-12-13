@@ -568,11 +568,34 @@ def json_document(value):
     return json.dumps(value, ensure_ascii=False, indent=2)
 
 
-def generate(nup_path, output, settings, progress=None, save_seed_id=None):
+def _generate_basic_python(nup_path, output, settings, progress=None, save_seed_id=None):
+    """Baseline single-threaded pure-Python seed generator (also used as automatic fallback)."""
+    return generate(
+        nup_path,
+        output,
+        settings,
+        progress=progress,
+        save_seed_id=save_seed_id,
+        _basic_fallback_only=True,
+    )
+
+
+def generate(nup_path, output, settings, progress=None, save_seed_id=None, *, _basic_fallback_only=False):
     """Publish a complete new mod directory, never install or modify a game/save.
 
     ``save_seed_id``: an earlier seed of the same Archipelago slot whose saves this one
     continues (its save marker is kept); by default the seed binds its own saves."""
+    if not _basic_fallback_only:
+        from oot_rando.randomizer import seed_accel
+
+        return seed_accel.generate_with_fallback(
+            nup_path,
+            output,
+            settings,
+            progress=progress,
+            save_seed_id=save_seed_id,
+            fallback_fn=_generate_basic_python,
+        )
     from oot_rando.path_safety import validate_path_headroom
     settings.validate_supported()
     from oot_rando.patching import item_replacements
@@ -1328,7 +1351,13 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None):
             report('Opening flags of the chests…')
             from oot_rando.patching import chest_flags
             current_raw = lambda path: extra_raw[path] if path in extra_raw else decompress(read(path), d)
-            map_root = lambda path: Byml(raw_maps[path] if path in raw_maps else decompress(read(path), d)).root
+            _chest_map_roots = {}
+            def map_root(path):
+                hit = _chest_map_roots.get(path)
+                if hit is None:
+                    hit = Byml(raw_maps[path] if path in raw_maps else decompress(read(path), d)).root
+                    _chest_map_roots[path] = hit
+                return hit
             settings_raw = current_raw(chest_flags.EVENT_SETTINGS)
             settings_rows = {row['__RowId']: row for row in Byml(settings_raw).root}
             # Not ``chests``: that name holds the Kokiri chests the spoiler lists below.
