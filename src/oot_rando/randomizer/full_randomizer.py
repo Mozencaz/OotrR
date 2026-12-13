@@ -591,7 +591,8 @@ def prepare(data, options, groups, enemies, seed_key, open_forest=True, progress
         settings['required_trials'] = list(trials)   # absent for the six trials: same logic settings as before
     probe = Logic(data, settings)
     matches, unmatched_ap = match_locations(groups, data, probe, options['chest_matching'])
-    for entry in matches.values():
+    for gid, entry in matches.items():
+        entry.setdefault('id', gid)
         entry.setdefault('source', 'chest')
         entry.setdefault('form', 'chest')
         entry.setdefault('guards', [])
@@ -1926,6 +1927,8 @@ def check_name(entry, gid, zone=None):
     """Name of a check: its AP location when it has its own, else where it stands
     (``game/check_names.py``: KF_sarias_house_heart_1), else its AP location (NPC gifts)."""
     from oot_rando.game.check_names import entry_label, _LABEL_OVERRIDES
+    if gid and gid in _LABEL_OVERRIDES:
+        return _LABEL_OVERRIDES[gid]
     if entry['kind'] == 'exact' and entry['ap']:
         return _LABEL_OVERRIDES.get(entry['ap'][0], entry['ap'][0])
     label = entry_label(entry)
@@ -1969,14 +1972,22 @@ def tracker_checks(data, matches, shuffled):
         source = entry.get('source', 'chest')
         covered.update(covered_locations(entry, gid))
         zone = entry_zone(data, entry, gid)
-        if entry['kind'] == 'exact' and entry['ap']:
-            from oot_rando.game.check_names import _LABEL_OVERRIDES
+        from oot_rando.game.check_names import _LABEL_OVERRIDES
+        if gid in _LABEL_OVERRIDES:
+            name = _LABEL_OVERRIDES[gid]
+            age = source_age(entry['variants'])
+            if age and not name.endswith(f' ({age})'):
+                name += f' ({age})'
+        elif entry['kind'] == 'exact' and entry['ap']:
             name = _LABEL_OVERRIDES.get(entry['ap'][0], entry['ap'][0])
         else:
             name = check_name(entry, gid, zone_label(zone))
             age = source_age(entry['variants'])
-            if age:
+            if age and not name.endswith(f' ({age})'):
                 name += f' ({age})'   # only on that age's maps
+        if entry['kind'] in ('exact', 'group', 'area'):
+            covered.add(name)
+            covered.add(check_name(entry, gid, zone_label(zone)))
         checks.append({'id': gid, 'zone': zone, 'region': zone_label(zone),
                        'category': 'full_' + ('chests' if source == 'chest' else source), 'name': name,
                        'randomized': gid in shuffled, 'repeatable': source in REPEATABLE,

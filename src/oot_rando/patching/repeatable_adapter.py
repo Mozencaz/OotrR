@@ -815,10 +815,13 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None):
         components['EventPerformerRef'] = '?' + event_param
         also = (SOUL_FLAG_PREFIX + record['canonical'],) if record['canonical'].startswith('Item_Soul_') else ()
         # A minor reward's check is collected when it drops while the pouch can take it
-        # (its short pick-up runs no get event); a key reward's once its get event put
-        # it in the pouch.
+        # (its short pick-up runs no get event); a key reward's once its get event runs.
+        # Never gate non-minor rewards on IsEnablePushToPouch: duplicate equipment drops
+        # (e.g. a second Deku/Hylian Shield) carry IsPlayGetEventPouchMax=True so Dm_SY_Get
+        # consumes the pickup actor even when StockNum == 1, and must still set Rando.Check.*.
         minor = is_minor_reward(record['canonical']) and record.get('kind') != 'placed'
-        files[event_member] = instrument_pickup_event(event, record['flag'], event_name, record['canonical'], also,
+        pouch_guard = record['canonical'] if (minor and record.get('keep_when_full', True)) else None
+        files[event_member] = instrument_pickup_event(event, record['flag'], event_name, pouch_guard, also,
                                                       skip_if_collected=not minor)
         # Once the check is collected, a respawned source drops what it drops in the
         # game: the pickup hands over to the source's own drop.

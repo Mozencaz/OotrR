@@ -132,9 +132,9 @@ N64_POT_NAMES = (
     (r'^Fortress Jail 4 Pot', 'Hideout 4 Torch Jail Pot 1'),
     (r'^Fortress Kitchen Pot', 'Hideout Kitchen Pot 1'),
     (r'^Fortress Northeastern Hall Crate 1', 'Hideout Near Kitchen Crate 2'),
-    (r'^Fortress Northeastern Hall Crate 2', 'Hideout Near Kitchen Crate 3'),
+    (r'^Fortress (?:Northeastern Hall Crate 2|East Hall Crate 1)', 'Hideout Near Kitchen Crate 3'),
     (r'^Fortress War Room Crate 1', 'Hideout Break Room Crate 1'),
-    (r'^Fortress War Room Crate 2', 'Hideout Break Room Crate 2'),
+    (r'^Fortress (?:War Room Crate 2|North Hall Crate 1)', 'Hideout Break Room Crate 2'),
     (r'^Fortress War Room Pot', 'Hideout Break Room Pot 1'),
     # Dodongo's Cavern
     (r'^DC First Eye Switch Room Pot 1', 'Dodongos Cavern Single Eye Switch Room Pot 1'),
@@ -148,7 +148,7 @@ N64_POT_NAMES = (
     (r'^DC Upper Lizalfos Room Pot', 'Region|Dodongos Cavern Upper Lizalfos'),
     # Jabu-Jabu's Belly
     (r'^Jabu After Big Octo Pot', 'Jabu Jabus Belly Above Big Octo Pot 1'),
-    (r'^Jabu B1 Southeast Room Pot', 'Jabu Jabus Belly Basement 2 Octoroks Pot 1'),
+    (r'^Jabu B1 South(?:east|west) Room Pot', 'Jabu Jabus Belly Basement 2 Octoroks Pot 1'),
     (r'^Jabu Boss Room Pot', 'Jabu Jabus Belly Barinade Pot 1'),
     (r'^Jabu Water Switch Room Pot', 'Jabu Jabus Belly Basement Switch Room Pot 1'),
     # Forest Temple
@@ -820,7 +820,7 @@ LABEL_RULES = (
     # Team check sheet (02/12): the tent rocks are past the bridge; the plateau ones on the bean.
     (r'^GV Small Rock by Tent', 'GV Fortress Side', None),
     (r'^Colossus Small Rock Plateau', 'Desert Colossus', 'Colossus Plateau Reach'),
-    (r'^Jabu B1 Southeast Room Chest$', 'Jabu Jabus Belly Main', None),
+    (r'^Jabu B1 South(?:east|west) Room Chest$', 'Jabu Jabus Belly Main', None),
     (r'^IC Block Puzzle SoT Chest$', 'Ice Cavern Spinning Blades', 'IC Block Puzzle SoT Chest Reach'),
     (r'^FiT Fire Wall Chase Heart \d$', 'Fire Temple Upper', None),
     (r'^FiT .*Megaton Rock', 'Fire Temple Upper', 'FiT Megaton Rocks Breakable'),
