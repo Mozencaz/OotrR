@@ -90,7 +90,27 @@ def load(data):
     return {'endian': e, 'version': version, 'root': node(u32(12))}
 
 
+_FAST_TYPE_MAP = {
+    bool: 0xd0,
+    dict: 0xc1,
+    list: 0xc0,
+    str: 0xa0,
+    bytes: 0xa1,
+    bytearray: 0xa1,
+    I64: 0xd4,
+    U64: 0xd5,
+    U32: 0xd3,
+    int: 0xd1,
+    F64: 0xd6,
+    float: 0xd2,
+    type(None): 0xff,
+}
+
+
 def _type(v):
+    hit = _FAST_TYPE_MAP.get(type(v))
+    if hit is not None:
+        return hit
     if isinstance(v, bool):
         return 0xd0
     if isinstance(v, dict):
@@ -120,31 +140,44 @@ def _type(v):
 
 def dump(document):
     e = document['endian']
-    order = 'little' if e == '<' else 'big'
+    is_le = (e == '<')
+    order = 'little' if is_le else 'big'
     root = document['root']
     keys, strings = set(), set()
 
     def collect(v):
-        if isinstance(v, dict):
+        tv = type(v)
+        if tv is dict or isinstance(v, dict):
             for k, x in v.items():
                 keys.add(k)
                 collect(x)
-        elif isinstance(v, list):
+        elif tv is list or isinstance(v, list):
             for x in v:
                 collect(x)
-        elif isinstance(v, str):
+        elif tv is str or isinstance(v, str):
             strings.add(v)
     collect(root)
     keys = sorted(keys, key=lambda s: s.encode())
     strings = sorted(strings, key=lambda s: s.encode())
     key_id = {k: i for i, k in enumerate(keys)}
     string_id = {s: i for i, s in enumerate(strings)}
+    pack_u32 = struct.Struct(e + 'I').pack
+    pack_i32 = struct.Struct(e + 'i').pack
+    pack_f32 = struct.Struct(e + 'f').pack
+    pack_64 = {
+        0xd4: struct.Struct(e + 'q').pack,
+        0xd5: struct.Struct(e + 'Q').pack,
+        0xd6: struct.Struct(e + 'd').pack,
+    }
+    zero4 = b'\x00\x00\x00\x00'
     out = bytearray(16)
-    out[:2] = b'YB' if e == '<' else b'BY'
+    out[:2] = b'YB' if is_le else b'BY'
     struct.pack_into(e + 'H', out, 2, document['version'])
 
     def align(n=4):
-        out.extend(bytes(-len(out) % n))
+        pad = (-len(out)) % n
+        if pad:
+            out.extend(b'\x00' * pad)
 
     def write_table(values):
         if not values:
@@ -155,9 +188,9 @@ def dump(document):
         out.extend(b'\xc2' + len(values).to_bytes(3, order))
         offset = 4 + 4 * (len(values) + 1)
         for v in encoded:
-            out.extend(struct.pack(e + 'I', offset))
+            out.extend(pack_u32(offset))
             offset += len(v)
-        out.extend(struct.pack(e + 'I', offset))
+        out.extend(pack_u32(offset))
         out.extend(b''.join(encoded))
         return start
 
@@ -165,64 +198,83 @@ def dump(document):
     struct.pack_into(e + 'I', out, 8, write_table(strings))
     memo = {}
 
-    def payload(v):
-        t = _type(v)
+    def payload(v, t):
         if t in (0xc0, 0xc1):
-            return struct.pack(e + 'I', write_node(v))
+            return pack_u32(write_node(v))
         if t == 0xa0:
-            return struct.pack(e + 'I', string_id[v])
+            return pack_u32(string_id[v])
         if t == 0xa1:
             raw_bytes = bytes(v)
             align(4)
             position = len(out)
-            out.extend(struct.pack(e + 'I', len(raw_bytes)) + raw_bytes)
-            return struct.pack(e + 'I', position)
+            out.extend(pack_u32(len(raw_bytes)) + raw_bytes)
+            return pack_u32(position)
         if t == 0xd0:
-            return struct.pack(e + 'I', int(v))
+            return pack_u32(1 if v else 0)
         if t == 0xd1:
-            return struct.pack(e + 'i', v)
+            return pack_i32(v)
         if t == 0xd2:
-            return struct.pack(e + 'f', v)
+            return pack_f32(v)
         if t == 0xd3:
-            return struct.pack(e + 'I', v)
+            return pack_u32(v)
         if t == 0xff:
-            return bytes(4)
+            return zero4
         align(8)
         position = len(out)
-        out.extend(struct.pack(e + {0xd4: 'q', 0xd5: 'Q', 0xd6: 'd'}[t], v))
-        return struct.pack(e + 'I', position)
+        out.extend(pack_64[t](v))
+        return pack_u32(position)
 
     signatures, interned = {}, {}
+    tmap = _FAST_TYPE_MAP
 
     def signature(v):
-        # Structural identity interned to small integers (cheap to hash).
-        if isinstance(v, (dict, list)):
-            cached = signatures.get(id(v))
+        tv = type(v)
+        if tv is dict or tv is list or isinstance(v, (dict, list)):
+            vid = id(v)
+            cached = signatures.get(vid)
             if cached is None:
-                if isinstance(v, dict):
+                if tv is dict or isinstance(v, dict):
                     shape = ('d',) + tuple((k, signature(x)) for k, x in v.items())
                 else:
                     shape = ('l',) + tuple(signature(x) for x in v)
                 cached = interned.setdefault(shape, len(interned))
-                signatures[id(v)] = cached
+                signatures[vid] = cached
             return cached
-        key_val = bytes(v) if isinstance(v, bytearray) else v
-        return interned.setdefault((_type(v), key_val), len(interned))
+        tc = tmap.get(tv)
+        if tc is None:
+            tc = _type(v)
+        key_val = bytes(v) if tv is bytearray else v
+        return interned.setdefault((tc, key_val), len(interned))
 
     def write_node(v):
         sig = signature(v)
-        if sig in memo:
-            return memo[sig]
-        if isinstance(v, dict):
+        hit = memo.get(sig)
+        if hit is not None:
+            return hit
+        if type(v) is dict or isinstance(v, dict):
             items = sorted(v.items(), key=lambda kv: key_id[kv[0]])
-            entries = [(key_id[k], _type(x), payload(x)) for k, x in items]
+            entries = []
+            for k, x in items:
+                tx = tmap.get(type(x))
+                if tx is None:
+                    tx = _type(x)
+                entries.append((key_id[k], tx, payload(x, tx)))
             align()
             start = len(out)
             out.extend(b'\xc1' + len(entries).to_bytes(3, order))
-            for k, t, p in entries:
-                out.extend(k.to_bytes(3, order) + bytes([t]) + p)
+            if is_le:
+                for k, t, p in entries:
+                    out.extend(pack_u32(k | (t << 24)) + p)
+            else:
+                for k, t, p in entries:
+                    out.extend(k.to_bytes(3, order) + bytes([t]) + p)
         else:
-            entries = [(_type(x), payload(x)) for x in v]
+            entries = []
+            for x in v:
+                tx = tmap.get(type(x))
+                if tx is None:
+                    tx = _type(x)
+                entries.append((tx, payload(x, tx)))
             align()
             start = len(out)
             out.extend(b'\xc0' + len(entries).to_bytes(3, order))

@@ -10,6 +10,9 @@ import struct
 
 from oot_rando.formats.inspect_resources import Byml
 
+_LIFT_ACTORS_HOOK = None
+_PATCH_STRINGS_HOOK = None
+
 
 def _f32(value):
     """``value`` rounded as a 32-bit float."""
@@ -44,6 +47,8 @@ def lift_actors(raw, heights):
     repointed. That dictionary must be its own (a fresh one written by
     :func:`patch_strings` for the same actor). Original bytes remain a prefix.
     """
+    if _LIFT_ACTORS_HOOK is not None:
+        return _LIFT_ACTORS_HOOK(raw, heights)
     heights = {index: height for index, height in heights.items() if height}
     if not heights:
         return raw
@@ -94,6 +99,8 @@ def patch_strings(raw, changes, byml_type=Byml):
     Both BYML byte orders are supported. Original raw bytes remain a prefix.
     ``byml_type`` may supply a reader that preserves unrelated opaque values.
     """
+    if _PATCH_STRINGS_HOOK is not None:
+        return _PATCH_STRINGS_HOOK(raw, changes, byml_type)
     byml = byml_type(raw)
     endian, order = byml.endian, byml.byteorder
     records, paths, new_keys, new_strings = [], set(), set(), set()

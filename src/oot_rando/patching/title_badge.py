@@ -15,6 +15,7 @@ the shield). Its texels are encoded here as ASTC blocks (one partition, RGBA end
 byte. The area's original blocks are checked against their known digest first, so a
 different game build stops the generation instead of drawing over the logo.
 """
+import functools
 import hashlib
 import struct
 import zlib
@@ -152,10 +153,15 @@ def area_digest(raw, start, cols, block_height, area):
     return digest.hexdigest()
 
 
+@functools.lru_cache(maxsize=1)
+def _cached_encoded_badge():
+    width, height, rgba = badge_image()
+    return width, height, encode_blocks(width, height, rgba)
+
+
 def add_title_badge(raw):
     """Draw the badge under the European/American logo of a BNTX. Returns (bytes, report)."""
-    width, height, rgba = badge_image()
-    blocks = encode_blocks(width, height, rgba)
+    width, height, blocks = _cached_encoded_badge()
     data = bytearray(raw)
     for name, fmt, w, h, block_height, start, size in textures(raw):
         if name != LOGO:
