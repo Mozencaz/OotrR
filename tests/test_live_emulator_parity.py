@@ -387,8 +387,7 @@ class LiveEmulatorParityTests(unittest.TestCase):
         for py_file in src_root.rglob("*.py"):
             txt = py_file.read_text(encoding="utf-8")
             self.assertNotIn("setPixelColor", txt, f"setPixelColor found in {py_file}")
-        turbo_txt = (src_root / "oot_rando" / "tracker" / "turbo_a.py").read_text(encoding="utf-8")
-        self.assertNotIn("QApplication", turbo_txt)
+        self.assertFalse((src_root / "oot_rando" / "tracker" / "turbo_a.py").exists())
 
 if __name__ == "__main__":
     unittest.main()

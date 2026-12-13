@@ -29,7 +29,7 @@ from oot_rando.midnas_devotion.core import config as midna_config, formats as mi
 from oot_rando.patching.randomize_kokiri import BUILD, TITLE
 from oot_rando.randomizer.artifact import read_artifact
 from oot_rando.randomizer.randomizer_core import ADAPTER_VERSION, GENERATOR_VERSION, Settings, settings_identity
-from oot_rando.tracker import hos_control, live_memory, party_save_data, turbo_a
+from oot_rando.tracker import hos_control, live_memory, party_save_data
 
 
 def _make_msbt(entries: dict[str, bytes]) -> bytes:
@@ -283,52 +283,6 @@ class LongshotV4PrimitivesTests(unittest.TestCase):
         self.assertEqual(summary["file_number"], 7)
         self.assertEqual(summary["quest"], "mq")
         self.assertTrue(summary["is_master_quest"])
-
-
-# ---------------------------------------------------------------------------
-# 3. `settings/settings.toml` & TurboA `[lines]` Remap + Heal
-# ---------------------------------------------------------------------------
-
-class SettingsTomlTurboATests(unittest.TestCase):
-    def test_turbo_a_remaps_and_heals_settings_toml_preserving_other_tables(self):
-        with tempfile.TemporaryDirectory() as td:
-            _root, _builder, prof_dir = _setup_v4_launcher_tree(Path(td))
-            stoml = prof_dir / "settings" / "settings.toml"
-            initial_toml = (
-                '["system/graphics"]\n'
-                "frame_rate = 120\n\n"
-                '["system/interface"]\n'
-                'game_language = "USen"\n\n'
-                "[lines]\n"
-                'pad_a = "0"\n'
-                'key_a = "69,0"\n'
-            )
-            stoml.write_text(initial_toml, encoding="utf-8")
-
-            self.assertEqual(pc_port.options_ini(prof_dir), stoml)
-            state_json = Path(td) / "turbo_binds.json"
-            ta = turbo_a.TurboA(prof_dir, state_path=state_json, log_path=Path(td) / "turbo.log")
-
-            player_binds = ta.remap()
-            self.assertIsNotNone(player_binds)
-            self.assertEqual(player_binds["pad_a"], 0)
-            self.assertEqual(player_binds["key_a"], (69, 0))
-
-            remapped_txt = stoml.read_text(encoding="utf-8")
-            parsed_remap = tomllib.loads(remapped_txt)
-            self.assertEqual(parsed_remap["system/graphics"]["frame_rate"], 120)
-            self.assertEqual(parsed_remap["system/interface"]["game_language"], "USen")
-            self.assertEqual(parsed_remap["lines"]["pad_a"], -1)
-            self.assertEqual(parsed_remap["lines"]["key_a"], f"{turbo_a.VIRTUAL_A},0")
-            self.assertTrue(turbo_a.is_any_remapped(remapped_txt))
-
-            ta.restore()
-            healed_txt = stoml.read_text(encoding="utf-8")
-            parsed_healed = tomllib.loads(healed_txt)
-            self.assertEqual(parsed_healed["system/graphics"]["frame_rate"], 120)
-            self.assertEqual(parsed_healed["lines"]["pad_a"], 0)
-            self.assertEqual(parsed_healed["lines"]["key_a"], "69,0")
-            self.assertFalse(turbo_a.is_any_remapped(healed_txt))
 
 
 # ---------------------------------------------------------------------------
@@ -1256,6 +1210,100 @@ class HosControlAndLiveMemoryIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(session._last_snapshot)
             self.assertEqual(session._last_snapshot["bool"].get(123456789), True)
             self.assertEqual(session._last_snapshot["sha256"], "abc123")
+
+    def test_companion_permissions_and_randocheck_seed_actors_export(self):
+        from oot_rando.catalog.hashing import murmur3
+
+        self.assertIn("actors.read", longshot_v4.COMPANION_PERMISSIONS)
+        self.assertNotIn("state.write", longshot_v4.COMPANION_PERMISSIONS)
+        self.assertIn("items.grant", longshot_v4.COMPANION_PERMISSIONS)
+
+        with tempfile.TemporaryDirectory() as td:
+            sdir = Path(td)
+            seed_id = "1c0eeaf2131e8f0cabcd1234567890ef"
+            seed16 = seed_id[:16]
+            chest_h = 10905582354954996284
+            vanilla_chest_h = 8397646530660039355
+            pot_h = 10235645789362510550
+            gs_h = 3889761319471426870
+            shuffled_gid = f"BottomOfTheWell#{chest_h}"
+            vanilla_gid = f"BottomOfTheWell#{vanilla_chest_h}"
+            pot_gid = f"BottomOfTheWell#pots#{pot_h}"
+            (sdir / "spoiler.json").write_text(
+                json.dumps(
+                    {
+                        "placements": [
+                            {
+                                "id": shuffled_gid,
+                                "actor": "Obj_Heart",
+                                "item": "Recovery Heart",
+                                "source": "chest",
+                            },
+                            {
+                                "id": pot_gid,
+                                "actor": "Obj_RandoOnce_2aaae72e30b053c7",
+                                "reward_actor": "Obj_Rupee_Blue",
+                                "item": "Rupee (5)",
+                                "source": "pots",
+                            },
+                            {
+                                "id": f"BottomOfTheWell#gs#{gs_h}",
+                                "actor": "Obj_Rando_Item_Map_ShadowTemple",
+                                "item": "Map (Shadow Temple)",
+                                "source": "skulltula",
+                            },
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (sdir / "tracking.json").write_text(
+                json.dumps(
+                    {
+                        "seed_id": seed_id,
+                        "checks": {
+                            shuffled_gid: {
+                                "collection": {
+                                    "type": "bool",
+                                    "hash": str(murmur3(f"RandoCheck.{seed16}.{shuffled_gid}")),
+                                },
+                                "actor": "Obj_Heart",
+                                "item": "Recovery Heart",
+                            },
+                            vanilla_gid: {
+                                "collection": {
+                                    "type": "bool",
+                                    "hash": str(murmur3(f"RandoCheck.{seed16}.{vanilla_gid}")),
+                                },
+                                "actor": "Item_Dungeon_SmallKey",
+                                "item": "Small Key (Bottom of the Well)",
+                            },
+                            pot_gid: {
+                                "collection": {
+                                    "type": "bool",
+                                    "hash": str(murmur3(f"RandoCheck.{seed16}.{pot_gid}")),
+                                },
+                                "actor": "Obj_RandoOnce_2aaae72e30b053c7",
+                                "item": "Rupee (5)",
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            amap = longshot_v4.build_seed_actors_map(sdir)
+            self.assertEqual(
+                amap[f"RandoCheck.{seed16}.{shuffled_gid}"],
+                {"actor": "Obj_Heart", "label": "Recovery Heart", "source": "chest"},
+            )
+            self.assertEqual(
+                amap[f"RandoCheck.{seed16}.{vanilla_gid}"],
+                {"actor": "Item_Dungeon_SmallKey", "label": "Small Key (Bottom of the Well)", "source": "chest"},
+            )
+            self.assertNotIn(f"RandoCheck.{seed16}.{pot_gid}", amap)
+            for bad_h in (pot_h, gs_h):
+                self.assertNotIn(f"{bad_h:016x}", amap)
+                self.assertNotIn(str(bad_h), amap)
 
 
 if __name__ == "__main__":

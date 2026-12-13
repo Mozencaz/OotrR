@@ -39,7 +39,6 @@ class PartiesGuiTests(unittest.TestCase):
         mock('oot_rando.gui.randomizer_gui.STATE', new=self.base / 'state')
         mock('oot_rando.gui.randomizer_gui.Application.read_app_state', return_value={'parties_enabled': True})
         mock('oot_rando.gui.randomizer_gui.Application.register_hotkey')
-        mock('oot_rando.gui.randomizer_gui.Application.start_turbo')
         mock('oot_rando.gui.randomizer_gui.Application.restore_last_artifact')
         mock('oot_rando.gui.randomizer_gui.updater.cleanup')
         mock('oot_rando.gui.randomizer_gui.Application.check_for_updates')
@@ -148,14 +147,14 @@ class PartiesGuiTests(unittest.TestCase):
         def generate(nup, mods, settings, archive, progress):
             import shutil
             # The original mod is staged here so the existing generation service
-            # can preserve save_seed_id and saves_from during regeneration.
+            # can preserve save_seed_id during regeneration.
             self.assertTrue((Path(mods) / self.a['mod_name'] / 'manifest.json').exists())
             shutil.rmtree(Path(mods) / self.a['mod_name'])
             return artifact(Path(mods), settings.seed)
-        with patch.object(self.app, 'party_display_name', return_value='Aventure mise à jour'),                 patch.object(self.app, 'party_destination', return_value=self.saves), \
+        with patch.object(self.app, 'party_display_name', return_value='Aventure mise à jour'), \
+                patch.object(self.app, 'party_destination', return_value=self.saves), \
                 patch('oot_rando.gui.parties_page.generate_isolated', side_effect=generate), \
-                patch.object(self.app, 'notify'), \
-                patch.object(self.app, 'offer_save_migration'):
+                patch.object(self.app, 'notify'):
             self.app.generate_party(self.base / 'game.nup', self.mods, Settings('A'), continuing=self.app.party_context)
             self.finish_job()
         self.assertNotEqual(self.library.active_id, self.a['id'])

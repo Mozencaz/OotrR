@@ -37,10 +37,11 @@ def _make_valid_settings(seed: str = "SEED1234") -> Settings:
 
 
 def _find_main_window_cls():
+    from PySide6.QtWidgets import QMainWindow
     for _name, obj in inspect.getmembers(mw_mod, inspect.isclass):
-        if obj.__module__ == mw_mod.__name__ and hasattr(obj, "_handle_regenerate"):
+        if obj.__module__ == mw_mod.__name__ and issubclass(obj, QMainWindow):
             return obj
-    raise AssertionError("Main window class with _handle_regenerate not found")
+    raise AssertionError("Main window class not found")
 
 
 def _write_seed_files(
@@ -141,6 +142,7 @@ class TestStep3RegenAndSpoilerQt(unittest.TestCase):
             )
 
             with (
+                patch("oot_rando.parties.running_game", return_value=None),
                 patch("oot_rando.parties.read_artifact", side_effect=_fake_read_artifact),
                 patch(
                     "oot_rando.parties.is_randomizer_seed",
@@ -286,159 +288,47 @@ class TestStep3RegenAndSpoilerQt(unittest.TestCase):
             self.assertEqual(opened[0].parent, fallback_state / "spoilers")
             self.assertTrue(opened[0].is_file())
 
-    def test_start_regeneration_preserves_exact_settings_and_continuing_tracker(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            nup = root / "oot.nup"
-            mods = root / "mods"
-            saves = root / "saves_active"
-            trk_dir = root / "party_trk"
-            nup.write_bytes(b"NUP0")
-            mods.mkdir()
-            saves.mkdir()
-            trk_dir.mkdir()
-            trk_file = trk_dir / "tracker.json"
-            trk_file.write_text(json.dumps({"checked": []}), encoding="utf-8")
+    def test_outdated_seed_banner_points_to_new_seed_and_retires_regeneration(self):
+        from oot_rando.gui_qt.home_page import HomePage
 
-            party_rec = {
-                "id": "party_active_1",
-                "name": "Hyrule Run",
-                "mods": str(mods),
-                "saves": str(saves),
-                "mod_name": "OoT_Randomizer_1234567890abcdef",
-            }
-            fake_lib = SimpleNamespace(
-                active_id="party_active_1",
-                get=lambda ident: party_rec if ident == "party_active_1" else None,
-                tracker_dir=lambda _ident: trk_dir,
-            )
-            fake_pp = SimpleNamespace(
-                _parties_enabled=True,
-                party_library=fake_lib,
-                resolve_save_destination=lambda *_a, **_kw: (_ for _ in ()).throw(
-                    AssertionError("resolve_save_destination must not run")
-                ),
-            )
-            state = QtAppState()
-            state.nup = str(nup)
-            state.mods = str(mods)
-            state.party_context = dict(party_rec)
-            page = NewSeedPageQt(state, parties_page=fake_pp)
-
-            exact_settings = _make_valid_settings("EXACT999")
-            captured = {}
-
-            class _DummyWorker:
-                def __init__(self, nup_p, mods_p, st, party_job=None, parent=None):
-                    captured["worker_settings"] = st
-                    captured["party_job"] = party_job
-                    self.progress = SimpleNamespace(connect=lambda *_a: None)
-                    self.finished_ok = SimpleNamespace(connect=lambda *_a: None)
-                    self.finished_party = SimpleNamespace(connect=lambda *_a: None)
-                    self.finished_err = SimpleNamespace(connect=lambda *_a: None)
-
-                def isRunning(self):
-                    return False
-
-                def start(self):
-                    if captured["party_job"] is not None:
-                        captured["party_job"](lambda _m: None)
-
-            def _capture_gfp(lib, name, nup_p, mods_p, saves_p, st, prog, **kwargs):
-                captured["gfp_name"] = name
-                captured["gfp_mods"] = mods_p
-                captured["gfp_saves"] = saves_p
-                captured["gfp_settings"] = st
-                captured["gfp_kwargs"] = kwargs
-                return party_rec, str(mods_p), ""
-
-            with (
-                patch.object(
-                    page,
-                    "build_settings",
-                    side_effect=AssertionError("build_settings must not run on regen"),
-                ),
-                patch(
-                    "PySide6.QtWidgets.QInputDialog.getText",
-                    return_value=("Hyrule Run (vNext)", True),
-                ),
-                patch(
-                    "oot_rando.gui_qt.new_seed_page_qt._GenerateThread",
-                    _DummyWorker,
-                ),
-                patch(
-                    "oot_rando.gui_qt.midna_bridge.generate_for_party",
-                    side_effect=_capture_gfp,
-                ),
-            ):
-                page.start_regeneration(
-                    exact_settings, suggested_party_name="Hyrule Run (vNext)"
-                )
-
-            self.assertIs(captured["worker_settings"], exact_settings)
-            self.assertIs(captured["gfp_settings"], exact_settings)
-            self.assertEqual(captured["gfp_saves"], saves)
-            self.assertEqual(captured["gfp_mods"], mods)
-            self.assertTrue(captured["gfp_kwargs"]["continuing"])
-            self.assertEqual(captured["gfp_kwargs"]["tracker"], trk_file)
-
-    def test_main_window_regenerate_prompt_and_party_save_migration(self):
         win_cls = _find_main_window_cls()
-        self.assertTrue(hasattr(win_cls, "regenerate_current_seed"))
-        regen_st = _make_valid_settings("CLEAN42")
-        prompts = []
-        fake_win = SimpleNamespace(
-            state=SimpleNamespace(
-                regen_settings=regen_st,
-                artifact="/tmp/fake_seed",
-                artifact_manifest={"seed_id": "old_sid"},
-                nup="/tmp/fake.nup",
-                party_context={"name": "MyParty", "mods": "/tmp"},
-            ),
-            show_page=lambda _p: None,
-            new_seed_page=SimpleNamespace(
-                start_regeneration=lambda *_a, **_kw: None
-            ),
+        self.assertFalse(hasattr(win_cls, "regenerate_current_seed"))
+        self.assertFalse(hasattr(win_cls, "_handle_regenerate"))
+        self.assertFalse(hasattr(win_cls, "_offer_save_migration"))
+        self.assertFalse(hasattr(NewSeedPageQt, "start_regeneration"))
+
+        state = QtAppState()
+        state.artifact = Path("/tmp/fake_seed")
+        state.artifact_manifest = {"seed_id": "old_sid", "app_version": "0.8.0"}
+
+        navigated = []
+        home = HomePage(
+            state,
+            on_navigate=lambda key: navigated.append(key),
+            on_open_seed=lambda: None,
+            on_open_folder=lambda: None,
         )
-        with (
-            patch("pathlib.Path.is_file", return_value=True),
-            patch("oot_rando.randomizer.mods_folder.validate_nup_file"),
-            patch("oot_rando.randomizer.mods_folder.validate_mod_directory"),
-            patch(
-                "oot_rando.gui_qt.main_window.QMessageBox.question",
-                side_effect=lambda *_a, **_kw: (
-                    prompts.append(_a[2]),
-                    QMessageBox.StandardButton.Yes,
-                )[1],
-            ),
-        ):
-            win_cls.regenerate_current_seed(fake_win)
+        home.refresh()
+        self.assertFalse(home.regen_box.isHidden())
+        self.assertIn("roll a New Seed", home.regen_text_lbl.text())
+        self.assertEqual(home.regen_btn.text(), "New seed")
+        home.regen_btn.click()
+        self.assertEqual(navigated, ["newseed"])
 
-        self.assertEqual(len(prompts), 1)
-        self.assertIn("Seed CLEAN42 was made by an older version", prompts[0])
-        self.assertNotIn("str(settings.seed)", prompts[0])
-        self.assertEqual(fake_win._regen_prev_manifest, {"seed_id": "old_sid"})
-
-        mig_calls = []
-        fake_win2 = SimpleNamespace(
-            _regen_prev_manifest={"seed_id": "old_sid"},
-            state=SimpleNamespace(artifact_manifest={"seed_id": "new_sid"}),
+        shown = []
+        fake_win = SimpleNamespace(
             parties_page=SimpleNamespace(
                 last_switch_note="",
                 render_parties=lambda: None,
             ),
             _on_party_activated=lambda _p, _s: None,
-            _offer_save_migration=lambda mf, previous=None: mig_calls.append(
-                (mf, previous)
-            ),
-            show_page=lambda _p: None,
+            show_page=lambda p: shown.append(p),
         )
-        win_cls._on_party_generated(
-            fake_win2, {"name": "MyParty"}, "/tmp/new_seed", ""
-        )
-        self.assertEqual(
-            mig_calls, [({"seed_id": "new_sid"}, {"seed_id": "old_sid"})]
-        )
+        with patch("oot_rando.gui_qt.main_window.QMessageBox.information"):
+            win_cls._on_party_generated(
+                fake_win, {"name": "MyParty"}, "/tmp/new_seed", ""
+            )
+        self.assertEqual(shown, ["parties"])
 
 
 if __name__ == "__main__":

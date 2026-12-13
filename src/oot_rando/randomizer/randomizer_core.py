@@ -74,10 +74,10 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.45'  # Wild catchable bug drops unlocked by any bottle variant (including filled bottles).
+GENERATOR_VERSION = '0.12.46'  # Shuffled breakables keep their native insect drop.
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 # Increment when romfs/actor/item patches change within the same __version__.
-PATCH_REVISION = 38
+PATCH_REVISION = 41
 ADULT_MAP = MAP.replace('_Child_', '_Adult_')
 # The amiibo menu: given by Kaepora's first field arrival, now never played
 # (patching/owl_advice.py, FIELD_ARRIVAL_POUCH). Level-1 Bullet Bag and Quiver
@@ -146,7 +146,9 @@ def starting_pouch_items(full):
     direct_pouch_armor = {
         'Obj_Armor_Goron': 'Armor_Adult_Goron',
         'Obj_Armor_Zora': 'Armor_Adult_Zora',
+        'Item_Rando_MasterSword': 'Weapon_Sword_Master',
     }
+    held_set = set(held)
     for s in starting or []:
         actor = s['actor']
         item = s.get('item', '')
@@ -159,8 +161,12 @@ def starting_pouch_items(full):
             actor = 'Armor_Adult_Goron'
         elif item == 'Zora Tunic':
             actor = 'Armor_Adult_Zora'
+        elif item == 'Master Sword':
+            actor = 'Weapon_Sword_Master'
         else:
             actor = direct_pouch_armor.get(actor, actor)
+        if actor == 'Weapon_Sword_Master' and 'Weapon_Sword_Master' in held_set:
+            continue
         non_heart_actors.append(actor)
     rem_pieces = piece_actors[:len(piece_actors) % 4]
     items = list(STARTING_ITEMS) + list(held) + non_heart_actors + rem_pieces
@@ -181,24 +187,16 @@ SEED_MARKER_PREFIX = 'RandoSeed.'
 def save_marker(manifest):
     """Name of the saved flag that binds a save to this seed (set by the new-game opening)."""
     return SEED_MARKER_PREFIX + str(manifest.get('save_seed_id') or manifest.get('seed_id', ''))
-CHECKS = [{'id': str(ident), 'region': 'Kokiri Forest',
-           'name': f'Four-chest house — slot {i + 1}'}
-          for i, ident in enumerate(sorted(CHESTS))]
-PRUDENT_POOL = [name for name in POOL if name.startswith('TBox_Rupee_')]
 SKIP_OPTIONS = ('skip_locked_cutscenes', 'skip_auto_dialogues', 'skip_chest_cutscenes')
 # Omitted from ``to_dict`` while False (earlier seeds keep their identity).
 OPTIONAL_SKIPS = SKIP_OPTIONS + ('skulltulas_always_present', 'auto_skip_cutscenes')
-# Removed options (≤ 0.7): their patches are part of the broader skips.
-LEGACY_SKIPS = {'skip_intro': 'skip_locked_cutscenes'}
-# Removed without replacement: NPC dialogue skips crashed in game (turbo A instead).
-DROPPED_SKIPS = ('skip_saria_dialogue', 'skip_npc_dialogues')
 
 
 @dataclass
 class Settings:
     seed: str
     randomize_chests: bool = True
-    pool: list[str] = field(default_factory=lambda: list(PRUDENT_POOL))
+    pool: list[str] = field(default_factory=lambda: [name for name in POOL if name.startswith('TBox_Rupee_')])
     excluded_checks: list[str] = field(default_factory=list)
     avoid_vanilla: bool = True
     open_forest: bool = True
@@ -304,7 +302,7 @@ class Settings:
 
     def validate_supported(self):
         self.validate()
-        if self.randomize_chests and any(name not in PRUDENT_POOL for name in self.pool):
+        if self.randomize_chests and any(not name.startswith('TBox_Rupee_') for name in self.pool):
             raise ValueError('Rewards other than rupees are disabled in the first prudent release. Use the prudent profile.')
         if self.full is not None:
             rando_options.validate(self.full, supported_only=True)
@@ -351,14 +349,6 @@ class Settings:
         if not isinstance(value, dict):
             raise ValueError('Unknown settings or invalid format.')
         value = dict(value)
-        for dropped in DROPPED_SKIPS:
-            value.pop(dropped, None)
-        for legacy, current in LEGACY_SKIPS.items():
-            if legacy in value:
-                enabled = value.pop(legacy)
-                if type(enabled) is not bool:
-                    raise ValueError(f'{legacy} must be a boolean.')
-                value[current] = bool(value.get(current, False)) or enabled
         if set(value) - {f.name for f in fields(cls)}:
             raise ValueError('Unknown settings or invalid format.')
         if 'seed' not in value:
@@ -578,13 +568,11 @@ def json_document(value):
     return json.dumps(value, ensure_ascii=False, indent=2)
 
 
-def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves_from=None):
+def generate(nup_path, output, settings, progress=None, save_seed_id=None):
     """Publish a complete new mod directory, never install or modify a game/save.
 
     ``save_seed_id``: an earlier seed of the same Archipelago slot whose saves this one
-    continues (its save marker is kept); by default the seed binds its own saves.
-    ``saves_from``: oldest application version these saves may come from, when the seed
-    replaces an older one (randomizer/save_patch.py, ``saves_from``)."""
+    continues (its save marker is kept); by default the seed binds its own saves."""
     from oot_rando.path_safety import validate_path_headroom
     settings.validate_supported()
     from oot_rando.patching import item_replacements
@@ -1161,7 +1149,11 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
             # event, with idempotent state writes replayed when skipped. Analysed on
             # the original flows; flows already changed by another patch are left alone.
             report('Cutscenes skippable up to their events…')
-            from oot_rando.patching.qol_patches import skip_window_candidates, cutscene_window_files
+            from oot_rando.patching.qol_patches import (
+                cutscene_window_files,
+                manual_skip_banc_guard_files,
+                skip_window_candidates,
+            )
             flow_names = {p[len('Event/EventFlow/'):-len('.bfevfl.zs')] for p in members
                           if p.startswith('Event/EventFlow/') and p.endswith('.bfevfl.zs')}
             original_flow = lambda path: decompress(nup.read(members[path]), d)
@@ -1174,6 +1166,10 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
                     candidates.append(n + '.110')
             flows, skips['cutscene_windows'] = cutscene_window_files(original_flow, flow_names, candidates)
             extra_raw.update(flows)
+            banc_flows, banc_guards = manual_skip_banc_guard_files(current_flow, flow_names)
+            if banc_guards:
+                extra_raw.update(banc_flows)
+                skips['manual_banc_guards'] = banc_guards
         if full is not None and full['souls'].get('languages'):
             from oot_rando.patching.npc_soul_adapter import language_flow_files
             tribes = set(full['souls']['languages'])
@@ -1465,6 +1461,12 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
         from oot_rando.patching import ammo_refills
         skips['ammo_refills'] = ammo_refills.apply(
             extra_raw, new_files, lambda path: decompress(read(path), d))
+        from oot_rando.patching import bug_drops
+        insect_sources = bug_drops.apply(
+            raw_maps, extra_raw, new_files, lambda path: decompress(read(path), d),
+            full['repeatables'] if full else (), world['placements'])
+        if insect_sources:
+            skips['native_bug_drops'] = insect_sources
         from oot_rando.patching import breakable_drops
         skips['breakable_drops'] = breakable_drops.apply(
             extra_raw, plain_raw, new_files, read, lambda path: decompress(read(path), d))
@@ -1520,10 +1522,8 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
             manifest['kokiri_shop_flag'] = KOKIRI_SHORT_STOCK_HIDDEN   # older seeds: the seed marker
         if save_seed_id:
             manifest['save_seed_id'] = save_seed_id
-        if saves_from:
-            manifest['saves_from'] = str(saves_from)
         if start_values:
-            # Values a game started before a fix never received (randomizer/save_patch.py).
+            # Values a game started before a fix never received.
             manifest['start_values'] = dict(sorted(start_values.items()))
         if full is not None:
             families = sorted({p['source'] for p in full['placements']})
@@ -1547,8 +1547,10 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
                   # With the complete randomizer its catalogue lists every check (the
                   # four historical Kokiri chests included): no duplicates.
                   'checks': full['checks'] + world['checks'] if full else (
-                      [dict(check, randomized=active and check['id'] not in settings.excluded_checks)
-                       for check in CHECKS] + world['checks'])}
+                      [{'id': str(ident), 'region': 'Kokiri Forest',
+                        'name': f'Four-chest house — slot {i + 1}',
+                        'randomized': active and str(ident) not in settings.excluded_checks}
+                       for i, ident in enumerate(sorted(CHESTS))] + world['checks'])}
         if full is not None:
             # The tracker's map view: where each check stands, from the player's own maps.
             from oot_rando.game import map_places

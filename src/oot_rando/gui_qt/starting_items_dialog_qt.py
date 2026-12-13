@@ -28,6 +28,7 @@ DISPLAY_LABELS: Dict[str, str] = {
 ITEM_CATEGORIES: List[Tuple[str, List[Tuple[str, object]]]] = [
     ("Weapons & Gear", [
         ("Kokiri Sword", 1),
+        ("Master Sword", 1),
         ("Biggoron Sword", 1),
         ("Deku Shield", 1),
         ("Hylian Shield", 1),
@@ -39,6 +40,7 @@ ITEM_CATEGORIES: List[Tuple[str, List[Tuple[str, object]]]] = [
         ("Double Defense", 1),
         ("Stone of Agony", 1),
         ("Zeldas Letter", 1),
+        ("Gerudo Membership Card", 1),
     ]),
     ("Items & Magic", [
         ("__HEADER__", "Progressive & Stackable"),

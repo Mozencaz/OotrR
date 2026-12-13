@@ -134,7 +134,6 @@ class QtAppState(QObject):
     mods_dir_changed = Signal(str)
     status_changed = Signal(str)
     busy_changed = Signal(bool)
-    turbo_toggled = Signal(bool)
     hud_sections_changed = Signal()
     full_options_changed = Signal(dict)
 
@@ -229,15 +228,12 @@ class QtAppState(QObject):
         self.artifact_manifest: Optional[Dict[str, Any]] = None
         self.seed_name: str = ""
         self.party_context: Optional[Dict[str, Any]] = None
-        self.regen_settings: Any = None
         self.tracker: Any = None
         self.tracker_counts: Optional[Dict[str, int]] = None
         self.current_checks: List[Dict[str, Any]] = []
         self.check_states: Dict[str, Dict[str, Any]] = {}
 
         self.connection_status: str = "Tracker not connected"
-        self.turbo_enabled: bool = self.app_state.get("turbo_a", True) is not False
-        self.turbo_status: str = ""
 
         self._apply_extra_emulators()
         self.auto_detect_missing_paths()
@@ -1007,15 +1003,6 @@ class QtAppState(QObject):
             self.connection_status = "Detection failed: " + str(exc)
             self.state_changed.emit()
             return None
-
-    def set_turbo_enabled(self, enabled: bool) -> None:
-        val = bool(enabled)
-        if self.turbo_enabled == val:
-            return
-        self.turbo_enabled = val
-        self.write_app_state(turbo_a=val)
-        self.turbo_toggled.emit(val)
-        self.state_changed.emit()
 
     def get_full_options(self) -> Dict[str, Any]:
         return dict(self.full_options)

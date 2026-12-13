@@ -18,8 +18,7 @@ class OpenedSeedLeavesTheFormTests(unittest.TestCase):
         app.auto_save = Mock(get=Mock(return_value=False))
         manifest = {'settings': {'seed': 'old-seed', 'full': {'starting_age': 'adult'}},
                     'seed_id': 'f' * 64, 'files': []}
-        with patch('oot_rando.gui.randomizer_gui.read_artifact', return_value=(manifest, None)), \
-                patch('oot_rando.gui.randomizer_gui.regeneration_settings', return_value=None):
+        with patch('oot_rando.gui.randomizer_gui.read_artifact', return_value=(manifest, None)):
             app.use_artifact('seed-folder')
         app.apply_settings.assert_not_called()
         app.apply_full.assert_not_called()

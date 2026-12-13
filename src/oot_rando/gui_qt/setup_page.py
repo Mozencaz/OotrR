@@ -218,15 +218,6 @@ class SetupPage(QWidget):
         self.conn_status_lbl.setObjectName("SmallLabel")
         self.conn_status_lbl.setWordWrap(True)
         s_lay.addWidget(self.conn_status_lbl)
-
-        self.turbo_cb = QCheckBox("Turbo A: hold A in dialogue && press X to skip cutscenes", save_card)
-        self.turbo_cb.setChecked(self.state.turbo_enabled)
-        self.turbo_cb.toggled.connect(self.state.set_turbo_enabled)
-        s_lay.addWidget(self.turbo_cb)
-
-        self.turbo_status_lbl = QLabel("", save_card)
-        self.turbo_status_lbl.setObjectName("SmallLabel")
-        s_lay.addWidget(self.turbo_status_lbl)
         lay.addWidget(save_card)
 
         # 4. My Games switch card (v0.8.5)
@@ -596,10 +587,5 @@ class SetupPage(QWidget):
         self.parties_cb.setChecked(st.app_state.get("parties_enabled", True) is not False)
         self.parties_cb.blockSignals(False)
         self.conn_status_lbl.setText(st.connection_status)
-        self.turbo_cb.blockSignals(True)
-        self.turbo_cb.setChecked(st.turbo_enabled)
-        self.turbo_cb.blockSignals(False)
-        self.turbo_status_lbl.setText(st.turbo_status)
-        self.turbo_status_lbl.setVisible(bool(st.turbo_status))
         self.check_paths()
         self._refresh_shortcut_card()

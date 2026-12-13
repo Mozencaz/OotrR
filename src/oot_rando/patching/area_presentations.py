@@ -146,13 +146,10 @@ def with_area_visits(values):
     return out
 
 
-def auto_skip_presentation(raw, fade_in=True):
-    """``raw`` with every presentation entry's skip window left on its first frame.
+def auto_skip_presentation(raw):
+    """``raw`` with every presentation entry's skip window bypassed on its first frame.
 
-    ``fade_in`` (seeds from 19/11 on): the window is not entered at all. Opening and
-    closing it on the same frame, under the loading screen, left the event stuck on a
-    black screen with Link frozen (Longshot, Goron City and Kakariko, 19/11). The entry
-    now goes straight to the kept quest steps, the window's fade-in (run every time)
+    The entry goes straight to the kept quest steps, the window's fade-in (run every time)
     and the area name frame.
 
     Returns (bytes, report): the :func:`add_skip_window` records, each with ``auto``
@@ -162,7 +159,7 @@ def auto_skip_presentation(raw, fade_in=True):
     from evfl.container import Container
     from evfl.event import ActionEvent, Event, SubFlowEvent
     from evfl.util import make_index
-    windowed, records = add_skip_window(raw, fade_in)
+    windowed, records = add_skip_window(raw)
     flow = parse_flow(windowed)
     chart = flow.flowchart
     events = {e.name: e for e in chart.events}
@@ -197,13 +194,11 @@ def auto_skip_presentation(raw, fade_in=True):
         order = {e.name: i for i, e in enumerate(chart.events)}
         kept = sorted((e for e in region if isinstance(e.data, ActionEvent)
                        and e.data.actor_action.v.v in KEPT_ACTIONS), key=lambda e: order[e.name])
-        after = ends[0]
-        if fade_in:
-            fade = ends[0].data.nxt.v.data.cases[0].v   # (add_skip_window's fade check)
-            shown = fade.data.nxt.v if fade.data.nxt is not None else None
-            if shown is not None and shown.name.startswith('RandoLocationCheck_'):
-                fade.data.nxt = shown.data.cases[1]   # the frame opens: not skipped
-            after = fade
+        fade = ends[0].data.nxt.v.data.cases[0].v   # (add_skip_window's fade check)
+        shown = fade.data.nxt.v if fade.data.nxt is not None else None
+        if shown is not None and shown.name.startswith('RandoLocationCheck_'):
+            fade.data.nxt = shown.data.cases[1]   # the frame opens: not skipped
+        after = fade
         clones = []
         for index, original in reversed(list(enumerate(kept))):
             clone = Event()
@@ -216,12 +211,9 @@ def auto_skip_presentation(raw, fade_in=True):
             expected[clone.name] = dict(clone.data.params.data)
             clones.insert(0, clone.name)
             after = clone
-        if fade_in:
-            entries[entry_name].main_event = make_index(after)
-        else:
-            start.data.nxt = make_index(after)
+        entries[entry_name].main_event = make_index(after)
         for record in entry_records:
-            record['auto'] = (fade if fade_in else ends[0]).name
+            record['auto'] = fade.name
             record['kept'] = [events[e.name].data.params.data.get('StepName') for e in kept]
     # What no longer runs outside the windows: the other branches' cleanup only.
     dropped = before - {e.name for e in reachable(roots())} - windows
@@ -243,13 +235,10 @@ def auto_skip_presentation(raw, fade_in=True):
     checked_entries = {e.name: e for e in checked.flowchart.entry_points}
     checked_events = {e.name: e for e in checked.flowchart.events}
     for record in records:
-        start = checked_entries[record['entry']].main_event.v
-        nxt = start if fade_in else start.data.nxt.v
+        nxt = checked_entries[record['entry']].main_event.v
         while nxt.name.startswith(AUTO_PREFIX):
             nxt = nxt.data.nxt.v
-        target = 'EventEventFadeIn' if fade_in else 'EventTriggerSkipEnd'
-        if ((not fade_in and start.data.actor_action.v.v != 'EventTriggerSkipAcceptStart')
-                or nxt.name != record['auto'] or checked_events[record['auto']].data.actor_action.v.v != target):
+        if nxt.name != record['auto'] or checked_events[record['auto']].data.actor_action.v.v != 'EventEventFadeIn':
             raise ValueError('Presentation auto-skip misplaced: ' + record['entry'])
     return result, records
 
@@ -334,11 +323,10 @@ def presentation_files(read_flow, premarked=True, auto_skip=False):
 def expected_flow(name, original, records):
     """The flow verification rebuilds from the original and its spoiler records."""
     import copy
-    fade_in = any(record.get('fade_in') for record in records)   # (seeds before 19/11: none)
     if any(record.get('auto') for record in records):
-        patched, rebuilt = auto_skip_presentation(original, fade_in)
+        patched, rebuilt = auto_skip_presentation(original)
     else:
-        patched, rebuilt = add_skip_window(original, fade_in)
+        patched, rebuilt = add_skip_window(original)
     if any(record.get('loading_wait') for record in records):   # (seeds before 19/11: none)
         patched = add_loading_wait(patched, copy.deepcopy(rebuilt))[0]
     return patched

@@ -46,6 +46,8 @@ PREFIX_EXPANSIONS: tuple[tuple[str, str], ...] = (
     ("Ganon's Castle ", "Ganons Castle "),
     ("Fortress ", "GF "),
     ("KaK ", "Kak "),
+    ("HF KaK ", "HF Kak "),
+    ("HC Storms GRotto ", "HC Storms Grotto "),
 )
 
 EXACT_GROUP_LABEL_ALIASES: dict[str, str] = {

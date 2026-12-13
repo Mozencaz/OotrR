@@ -307,10 +307,9 @@ def reconcile_seed_toasts(seed_dir: str | Path, nup_path: str | Path, enabled: b
     """Ensure a staged/installed seed or ``OoT_QoL`` folder matches ``enabled`` (``in_game_toasts``).
 
     * No-op (``changed=False``) when ``seed_dir`` already matches ``enabled`` at the v4.0.0 schema.
-    * Preserves ``seed_id``, ``save_seed_id``, ``saves_from``, placements, ``mod.toml`` id, and any
+    * Preserves ``seed_id``, ``save_seed_id``, placements, ``mod.toml`` id, and any
       auxiliary metadata files in ``seed_dir`` when toggling ``On <-> Off`` or upgrading an older seed.
     """
-    from oot_rando import __version__ as app_version
     from oot_rando.longshot_v4 import format_mod_toml
     from oot_rando.randomizer.artifact import QOL_KIND
     from oot_rando.randomizer.randomizer_core import (
@@ -320,7 +319,6 @@ def reconcile_seed_toasts(seed_dir: str | Path, nup_path: str | Path, enabled: b
         publish_mod,
         settings_identity,
     )
-    from oot_rando.versions import is_newer
 
     target_dir = Path(seed_dir).resolve()
     manifest_path = target_dir / 'manifest.json'
@@ -423,17 +421,9 @@ def reconcile_seed_toasts(seed_dir: str | Path, nup_path: str | Path, enabled: b
     if not save_seed_id and prev_seed_id and prev_seed_id != new_seed_id:
         save_seed_id = prev_seed_id
 
-    origin = manifest.get('saves_from')
-    if not origin:
-        made_by = manifest.get('app_version')
-        if made_by and is_newer(app_version, str(made_by)):
-            origin = str(made_by)
-
     gen_kwargs = {}
     if save_seed_id:
         gen_kwargs['save_seed_id'] = save_seed_id
-    if origin:
-        gen_kwargs['saves_from'] = origin
 
     import os
     import shutil

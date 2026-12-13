@@ -273,10 +273,13 @@ class LocalGraphTests(unittest.TestCase):
         self.assertEqual((setter['Name'], query['Name']),
                          ('OneShotSetNonStructGameDataBool', 'QueryGetNonStructGameDataBool'))
         msg_selector = next(n for n in after['Nodes'] if n['Node Type'] == 'Element_S32Selector'
-                            and any(p.get('Condition') == 1920073731 for p in n.get('Plugs', {}).get('Child', [])))
-        unvis_sim = nodes[next(p['Node Index'] for p in msg_selector['Plugs']['Child'] if p.get('Condition') == 1920073731)]
-        self.assertEqual(unvis_sim['Node Type'], 'Element_Simultaneous')
-        self.assertIn(setter['Node Index'], [p['Node Index'] for p in unvis_sim['Plugs']['Child']])
+                            and any(p.get('Condition') == 1920073733 for p in n.get('Plugs', {}).get('Child', [])))
+        for forbidden_cond in (1920073730, 1920073731):
+            branch_node = nodes[next(p['Node Index'] for p in msg_selector['Plugs']['Child']
+                                     if p.get('Condition') == forbidden_cond)]
+            branch_children = [p['Node Index'] for p in branch_node.get('Plugs', {}).get('Child', [])]
+            self.assertNotIn(setter['Node Index'], branch_children,
+                             f'Shop message {forbidden_cond} (hover/broadcast) must never set Rando.Check!')
         visibility = next(n for n in after['Nodes'] if n['Node Type'] == 'Element_BoolSelector'
                           and _refers(n.get('Parameters'), query['Node Index']))
         self.assertEqual({p['Name']: p['Node Index'] for p in visibility['Plugs']['Child']}['True'], native['Node Index'])
@@ -375,11 +378,11 @@ class LocalGraphTests(unittest.TestCase):
                                                      for p in n['Plugs'].get('Child', []))]
         steps = {(nodes[p['Node Index']]['Name'], as_command(nodes[p['Node Index']]))
                  for parent in parents for p in parent['Plugs']['Child']}
-        self.assertEqual(len(parents), 4)   # get demo, put in pouch, unvisible shop toast, or get demo end
+        self.assertEqual(len(parents), 3)   # get demo start (1920073732), put in pouch (1920073735), and get demo end (1920073733)
         self.assertIn(('ExecuteASPlay', 'Rotate_GetDemo'), steps)
         self.assertIn(('ExecuteShopItemPutInPouch', None), steps)
-        self.assertIn(('OneShotGameModelControllerSetVisible', None), steps)
-        demo_end = nodes[next(p['Node Index'] for p in msg_selector['Plugs']['Child'] if p.get('Condition') == 1920073730)]
+        self.assertIn(('ExecuteASPlay', 'Rotate_Stoped'), steps)
+        demo_end = nodes[next(p['Node Index'] for p in msg_selector['Plugs']['Child'] if p.get('Condition') == 1920073733)]
         self.assertEqual(demo_end['Plugs']['Child'][0]['Node Index'], setter['Node Index'])
         readers = [i for i, n in nodes.items() if _refers(n.get('Parameters'), query['Node Index'])]
         self.assertEqual(len(readers), 2)   # model visibility and sold out message

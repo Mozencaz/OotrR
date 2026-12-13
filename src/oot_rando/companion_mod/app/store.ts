@@ -35,38 +35,11 @@ export interface BridgeToastEntry {
   readonly seconds?: number;
 }
 
-export interface DungeonSummary {
-  readonly name: string;
-  readonly small_keys: number;
-  readonly max_keys: number;
-  readonly boss_key: boolean;
-  readonly map: boolean;
-  readonly compass: boolean;
-}
-
-export interface SmithingSummary {
-  readonly forged: number;
-  readonly total: number;
-  readonly materials: number;
-  readonly blades?: readonly string[];
-}
-
-export interface RadarPoint {
-  readonly id: string;
-  readonly label: string;
-  readonly map?: string | null;
-  readonly pos: readonly [number, number, number];
-}
-
 export interface BridgeTrackerPayload {
   readonly seed_label?: string;
-  readonly in_dialogue?: boolean;
   readonly items?: readonly { readonly item: string; readonly owned: boolean; readonly count?: number }[];
   readonly medallions?: readonly string[];
   readonly stones?: readonly string[];
-  readonly dungeons?: readonly DungeonSummary[];
-  readonly smithing?: SmithingSummary | null;
-  readonly radar?: readonly RadarPoint[];
 }
 
 export interface BridgeStatePayload {
@@ -79,12 +52,6 @@ export interface BridgeStatePayload {
   readonly toasts?: readonly BridgeToastEntry[];
   readonly tracker?: BridgeTrackerPayload | null;
   readonly seed_actors?: SeedActorMap | null;
-}
-
-export interface FeedEntry {
-  readonly id: number;
-  readonly text: string;
-  readonly kind: "check" | "grant" | "ap";
 }
 
 export interface ActiveToast {
@@ -106,8 +73,6 @@ export interface InventoryDelta {
   readonly source: "held" | "flag" | "dungeon" | "check";
 }
 
-export type DungeonDelta = InventoryDelta;
-
 export interface CompanionSnapshot {
   readonly revision: number;
   readonly slot: number | null;
@@ -116,44 +81,25 @@ export interface CompanionSnapshot {
   readonly pendingGrants: number;
   readonly bridgeSeq: number;
   readonly seedLabel: string;
-  readonly inDialogue: boolean;
   readonly heldCounts: { readonly [actor: string]: number };
-  readonly dungeons: readonly DungeonSummary[];
-  readonly smithing: SmithingSummary;
-  readonly radar: readonly RadarPoint[];
-  readonly feed: readonly FeedEntry[];
   readonly activeToasts: readonly ActiveToast[];
-  readonly turboActive: boolean;
 }
 
 interface KeptState {
   bridgeSeq: number;
   processedGrants: string[];
   seenToasts: string[];
-  feedSeq: number;
-  feed: FeedEntry[];
   seedLabel: string;
-  inDialogue: boolean;
-  smithing: SmithingSummary;
-  dungeonsOverride: DungeonSummary[] | null;
-  radar: RadarPoint[];
   seedActors: SeedActorMap;
 }
 
-const DEFAULT_SMITHING: SmithingSummary = { forged: 0, total: 0, materials: 0, blades: [] };
 export const MAX_VISIBLE_TOASTS = 5;
 
 const kept = dev.keep<KeptState>("impshot-companion-state", () => ({
   bridgeSeq: 0,
   processedGrants: [],
   seenToasts: [],
-  feedSeq: 0,
-  feed: [],
   seedLabel: "ImpShot 4.0",
-  inDialogue: false,
-  smithing: DEFAULT_SMITHING,
-  dungeonsOverride: null,
-  radar: [],
   seedActors: {},
 }));
 
@@ -165,7 +111,6 @@ let flagStates: { [flagName: string]: boolean } = {};
 let activeToasts: ActiveToast[] = [];
 let toastSeq = 0;
 let inventoryBaselineReady = false;
-let turboActive = false;
 let revision = 1;
 let lastInventoryPollAtMs = -1_000_000;
 let lastLoadedSlot: number | null | undefined = undefined;
@@ -282,20 +227,6 @@ function readPending(): number {
   return started && has("items.pending") ? pending() : 0;
 }
 
-function buildDungeons(counts: { readonly [actor: string]: number }): DungeonSummary[] {
-  if (kept.dungeonsOverride && kept.dungeonsOverride.length > 0) {
-    return kept.dungeonsOverride;
-  }
-  return DUNGEONS.map((d) => ({
-    name: d.short,
-    small_keys: counts[`Item_Dungeon_SmallKey_${d.dungeonKey}`] ?? 0,
-    max_keys: d.maxKeys,
-    boss_key: (counts[`Item_Dungeon_BossKey_${d.dungeonKey}`] ?? 0) > 0,
-    map: (counts[`Item_Dungeon_Map_${d.dungeonKey}`] ?? 0) > 0,
-    compass: (counts[`Item_Dungeon_Compass_${d.dungeonKey}`] ?? 0) > 0,
-  }));
-}
-
 let currentSnapshot: CompanionSnapshot = makeSnapshot();
 
 function makeSnapshot(): CompanionSnapshot {
@@ -307,14 +238,8 @@ function makeSnapshot(): CompanionSnapshot {
     pendingGrants: readPending(),
     bridgeSeq: kept.bridgeSeq,
     seedLabel: kept.seedLabel,
-    inDialogue: kept.inDialogue,
     heldCounts: { ...heldCounts },
-    dungeons: buildDungeons(heldCounts),
-    smithing: kept.smithing,
-    radar: kept.radar,
-    feed: [...kept.feed],
     activeToasts: [...activeToasts],
-    turboActive,
   };
 }
 
@@ -440,12 +365,6 @@ export function retimeActiveToasts(durationMs: number): void {
   bump();
 }
 
-export function pushFeed(kind: FeedEntry["kind"], text: string): void {
-  kept.feedSeq += 1;
-  kept.feed = [{ id: kept.feedSeq, text, kind }, ...kept.feed].slice(0, 40);
-  bump();
-}
-
 export function loadSaveChecks(): void {
   started = true;
   checkedSet.clear();
@@ -468,8 +387,8 @@ export function recordCheck(location: string): void {
     if (has("storage.save.set")) {
       save.set("checkedLocations", Array.from(checkedSet));
     }
+    bump();
   }
-  pushFeed("check", `Checked ${location}`);
 }
 
 function drainPendingInventoryDeltas(): InventoryDelta[] {
@@ -689,16 +608,40 @@ export function refreshInventoryFromGame(opts?: {
   }
 
   if (deltas.length > 0) {
+    // In Longshot 4.x, items.held("Item_Bottle") counts total bottles across empty AND filled bottles.
+    // Whenever a specific filled bottle (e.g. Item_Bottle_Letter, Item_Bottle_Milk, Item_Bottle_BigPoe)
+    // transitions in the same poll pass, suppress the paired generic Item_Bottle delta so acquiring
+    // Ruto's Letter or any pre-filled bottle never emits a phantom second "Empty Bottle" toast.
+    let specificBottleDelta = 0;
+    for (const d of deltas) {
+      if (
+        d.actor.startsWith("Item_Bottle_") ||
+        d.actor.startsWith("Shop_Bottle_") ||
+        d.actor.startsWith("Obj_Bottle_")
+      ) {
+        specificBottleDelta += d.delta;
+      }
+    }
+    if (specificBottleDelta > 0) {
+      const filtered: InventoryDelta[] = [];
+      for (const d of deltas) {
+        if (d.actor === "Item_Bottle" && specificBottleDelta > 0) {
+          if (d.delta <= specificBottleDelta) {
+            specificBottleDelta -= d.delta;
+            continue;
+          }
+          filtered.push({ ...d, delta: d.delta - specificBottleDelta });
+          specificBottleDelta = 0;
+          continue;
+        }
+        filtered.push(d);
+      }
+      pendingInventoryDeltas.push(...filtered);
+      return consume ? drainPendingInventoryDeltas() : filtered;
+    }
     pendingInventoryDeltas.push(...deltas);
   }
   return consume ? drainPendingInventoryDeltas() : deltas;
-}
-
-export function setTurboActive(active: boolean): void {
-  if (turboActive !== active) {
-    turboActive = active;
-    bump();
-  }
 }
 
 export function hasProcessedGrant(key: string): boolean {
@@ -740,23 +683,6 @@ export function updateFromBridge(seq: number, tracker: BridgeTrackerPayload | nu
   if (tracker) {
     if (typeof tracker.seed_label === "string" && tracker.seed_label.length > 0) {
       kept.seedLabel = tracker.seed_label;
-    }
-    if (typeof tracker.in_dialogue === "boolean") {
-      kept.inDialogue = tracker.in_dialogue;
-    }
-    if (tracker.smithing) {
-      kept.smithing = {
-        forged: Math.max(0, Math.trunc(tracker.smithing.forged || 0)),
-        total: Math.max(0, Math.trunc(tracker.smithing.total || 0)),
-        materials: Math.max(0, Math.trunc(tracker.smithing.materials || 0)),
-        blades: Array.isArray(tracker.smithing.blades) ? [...tracker.smithing.blades] : [],
-      };
-    }
-    if (Array.isArray(tracker.dungeons)) {
-      kept.dungeonsOverride = [...tracker.dungeons];
-    }
-    if (Array.isArray(tracker.radar)) {
-      kept.radar = [...tracker.radar];
     }
     const merged: { [actor: string]: number } = { ...heldCounts };
     if (Array.isArray(tracker.items)) {

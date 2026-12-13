@@ -118,7 +118,6 @@ class QtShellParityBatch1BTests(unittest.TestCase):
             cfg_file = root / "midna_cfg" / "settings.json"
             with (
                 mock.patch("oot_rando.gui_qt.state.STATE", st_dir),
-                mock.patch("oot_rando.gui_qt.main_window.RandomizerWindow._start_turbo"),
                 mock.patch("oot_rando.gui_qt.main_window.RandomizerWindow._restore_last_artifact"),
                 mock.patch("oot_rando.midnas_devotion.core.config.default_config_dir", return_value=str(cfg_file.parent)),
             ):
@@ -146,7 +145,6 @@ class QtShellParityBatch1BTests(unittest.TestCase):
                 (p / "image.bin").write_bytes(b"img")
             with (
                 mock.patch("oot_rando.gui_qt.state.STATE", st_dir),
-                mock.patch("oot_rando.gui_qt.main_window.RandomizerWindow._start_turbo"),
                 mock.patch("oot_rando.gui_qt.main_window.RandomizerWindow._restore_last_artifact"),
                 mock.patch("oot_rando.midnas_devotion.core.config.default_config_dir", return_value=str(root / "mcfg")),
             ):

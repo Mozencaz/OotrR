@@ -211,6 +211,62 @@ class RealWorldNames(unittest.TestCase):
         collisions = {h: c for h, c in id_counts.items() if c > 1}
         self.assertEqual(collisions, {})
 
+        # 7. Zero mixed-case typos (GRotto, KaK, WInd, Know it All) across all tracker check names
+        for c in tchecks:
+            nm = c['name']
+            for bad_tok in ('GRotto', 'KaK ', 'HF KaK ', 'WInd', 'Know it All'):
+                self.assertNotIn(bad_tok, nm, f'typo {bad_tok!r} in {c["id"]}: {nm!r}')
+
+        # 8. Every pin & group check reference in tracker/map_pins.json resolves to a real tracker check
+        from oot_rando.paths import resource
+        mp = json.loads(resource('tracker', 'map_pins.json').read_text(encoding='utf-8'))
+        from oot_rando.game import remake_world as rw
+        dev_tier3_refs = set() if hasattr(rw, 'TIER3_EXACT_GUARDS') else {
+            'IC Back Room Pot 1',
+            'ZF Hidden Cave Pot 2 (adult)',
+            'Kak Skullhouse Grotto Hive 1 (adult)',
+            'Kak Skullhouse Grotto Hive 2 (adult)',
+            'Market Guard House Child Pot 01 (child)',
+            'Market Guard House Child Pot 05 (child)',
+            'Market Guard House Child Pot 06 (child)',
+            'Market Guard House Child Pot 07 (child)',
+            'Market Guard House Child Pot 08 (child)',
+            'Market Guard House Child Pot 10 (child)',
+            'Market Guard House Child Pot 11 (child)',
+            'Market Guard House Child Pot 14 (child)',
+            'Market Guard House Child Pot 15 (child)',
+            'Market Guard House Child Pot 20 (child)',
+            'SpT Armos Switch Room Pot 1',
+            'ZR Storms Grotto Pot 1 (child)',
+        }
+        valid_refs = {c['name'] for c in tchecks} | {c['id'] for c in tchecks} | dev_tier3_refs
+        stale_pins = [
+            (zone, ck)
+            for zone, zdict in mp.get('pins', {}).items()
+            for ck in zdict
+            if ck not in valid_refs
+        ]
+        stale_groups = [
+            (zone, grp.get('name'), pair[1])
+            for zone, glist in mp.get('groups', {}).items()
+            for grp in glist
+            for pair in grp.get('checks', ())
+            if pair[1] not in valid_refs
+        ]
+        self.assertEqual(stale_pins, [])
+        self.assertEqual(stale_groups, [])
+
+        # 9. All 64 shop shelf checks use Left/Right Side Top/Bottom Left/Right 2x2 shelf labels (zero numbered Item 1..8 shelves)
+        shop_checks = [c for c in tchecks if '#shop#' in c['id']]
+        self.assertEqual(len(shop_checks), 64)
+        shelf_pat = re.compile(
+            r'^(?:Goron City Shop|KF Shop|Kak Bazaar|Kak Potion Shop|Market Bazaar|'
+            r'Market Bombchu Shop|Market Potion Shop|ZD Shop) '
+            r'(?:Left|Right) Side (?:Top|Bottom) (?:Left|Right)(?: \((?:child|adult)\))?$'
+        )
+        for sc in shop_checks:
+            self.assertRegex(sc['name'], shelf_pat, f'unexpected shop check label on {sc["id"]}: {sc["name"]!r}')
+
 
 if __name__ == '__main__':
     unittest.main()

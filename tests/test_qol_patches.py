@@ -34,18 +34,6 @@ class SettingsTests(unittest.TestCase):
         self.assertFalse(hasattr(Settings('x'), 'skip_npc_dialogues'))
         with self.assertRaises(TypeError):
             Settings('x', skip_npc_dialogues=True)
-        old = Settings.from_dict({'seed': 'ancien', 'skip_npc_dialogues': True, 'skip_saria_dialogue': True})
-        self.assertNotIn('skip_npc_dialogues', old.to_dict())
-        self.assertEqual(settings_identity(old), settings_identity(Settings('ancien')))
-
-    def test_removed_first_skips_fold_into_the_general_ones(self):
-        legacy = Settings.from_dict({'seed': 'ancien', 'skip_intro': True})
-        self.assertTrue(legacy.skip_locked_cutscenes)
-        self.assertNotIn('skip_intro', legacy.to_dict())
-        off = Settings.from_dict({'seed': 'ancien', 'skip_intro': False})
-        self.assertFalse(off.skip_locked_cutscenes)
-        with self.assertRaises(ValueError):
-            Settings.from_dict({'seed': 'ancien', 'skip_intro': 1})
 
 
 class ArchiveTests(unittest.TestCase):
@@ -361,7 +349,85 @@ class NupTests(unittest.TestCase):
         self.assertEqual(c('GameDataActor', 'EventTriggerSetGameDataBool', {'GameDataName': 'X', 'Value': True}), 'replay')
         self.assertEqual(c('GameDataActor', 'EventTriggerAddOrSubGameDataInt', {}), 'barrier')
         self.assertEqual(c('Player_Event', 'EventPlayerWarpToTargetPosAndRot', {}), 'replay')
+        self.assertEqual(
+            c('Player_Event', 'EventPlayerWarpToTargetActor', {'ActorName': 'Dm_Locator', 'PositionOffset': [0.0, 0.0, 0.0]}),
+            'replay',
+        )
+        self.assertEqual(
+            c('Npc_Hylia_Impa_Child', 'EventWarpToTargetPosAndRot', {'Position': [5.1, 126.8, -233.9], 'YAngle': 180.0}),
+            'replay',
+        )
+        self.assertEqual(c('Enemy_MiddleBoss_FlareDancer', 'EventWarpToHomeMatrix', {'IsWaitEnd': True}), 'replay')
+        self.assertEqual(c('Dm_Locator', 'EventWarpToTargetPosAndRot', {'Position': [0.0, 0.0, 0.0]}), 'cosmetic')
+        self.assertEqual(c('Npc_Navi', 'EventWarpToTargetActor', {'ActorName': 'Player_Event'}), 'cosmetic')
         self.assertEqual(c('Npc', 'EventSomethingUnknown', {}), 'barrier')
+
+    def test_manual_skip_windows_serialize_fades_replay_actor_warps_and_guard_banc_changes(self):
+        flow_names = {
+            p[len('Event/EventFlow/'):-len('.bfevfl.zs')]
+            for p in self.members
+            if p.startswith('Event/EventFlow/') and p.endswith('.bfevfl.zs')
+        }
+        load_flow, _ = self.q.skip_window_context(self._flow, flow_names)
+        # 1. All 5 Adult Sage medallion flows serialize in-flow EventEventFadeIn and emit
+        #    FadeInType=2 + synchronous RandoSkipFadeIn even on non-dialogue Window 1.
+        for sage_flow, fade_ev_name in (
+            ('Dm_Awake_Forest_Get.110', 'Event22'),
+            ('Dm_Awake_Fire_Get.110', 'Event21'),
+            ('Dm_Awake_Water_Get.110', 'Event20'),
+            ('Dm_Awake_Shadow_Get.110', 'Event10'),
+            ('Dm_Awake_Spirit_Get.110', 'Event21'),
+        ):
+            raw, report = self.q.add_skip_windows_with_replay(
+                self._flow(self.q.flow_path(sage_flow)), load_flow, allow_dialogue=True
+            )
+            self.assertGreaterEqual(len(report), 2, sage_flow)
+            chart = parse_flow(raw).flowchart
+            events = {e.name: e for e in chart.events}
+            fade_p = events[fade_ev_name].data.params.data
+            self.assertIs(fade_p.get('IsNoPlayAnime'), True, sage_flow)
+            self.assertIs(fade_p.get('IsWaitEnd'), True, sage_flow)
+            skip_ends = [
+                e for e in chart.events
+                if getattr(e.data, 'actor_action', None) is not None
+                and e.data.actor_action.v.v == 'EventTriggerSkipEnd'
+            ]
+            self.assertEqual(len(skip_ends), len(report), sage_flow)
+            for end_ev in skip_ends:
+                self.assertEqual(end_ev.data.params.data.get('FadeInType'), self.q.SKIP_END_FADE_IN_TYPE, sage_flow)
+                check_ev = end_ev.data.nxt.v
+                self.assertEqual(check_ev.data.actor_query.v.v, 'EventQueryIsEventSkipedMostRecent', sage_flow)
+                cur = check_ev.data.cases[0].v
+                saw_sync_fade_in = False
+                while cur is not None and cur.name.startswith('RandoSkip'):
+                    if cur.data.actor_action.v.v == 'EventEventFadeIn':
+                        self.assertEqual(cur.data.params.data, self.q.SKIP_FADE_IN_PARAMS, sage_flow)
+                        saw_sync_fade_in = True
+                    cur = cur.data.nxt.v if cur.data.nxt is not None else None
+                self.assertTrue(saw_sync_fade_in, f'{sage_flow} {end_ev.name} missing RandoSkipFadeIn')
+
+        # 2. NPC warps inside skippable windows (e.g. Impa in Dm_MelodyGet_Zelda) are replayed on + skip.
+        _, zelda_rep = self.q.add_skip_windows_with_replay(
+            self._flow(self.q.flow_path('Dm_MelodyGet_Zelda')), load_flow, allow_dialogue=True
+        )
+        self.assertIn('Event157', zelda_rep[0]['replayed'])
+
+        # 3. Shared LoadingFade_00 barrier guards EventReserveBancChange idempotently for manual + skip.
+        esc_raw = self._flow(self.q.flow_path('Dm_SY_BancChange_EscapeDungeon'))
+        guarded_bytes, guarded_evs = self.q.guard_banc_changes(esc_raw)
+        self.assertIn('Event24', guarded_evs)
+        esc_events = {e.name: e for e in parse_flow(guarded_bytes).flowchart.events}
+        wait_ev = esc_events['RandoWaitCloseLoading_Event24']
+        settle_ev = esc_events['RandoLoadingUnloadSettle_Event24']
+        self.assertEqual(wait_ev.data.actor_action.v.v, 'EventWaitCloseLoadingFade')
+        self.assertEqual(wait_ev.data.params.data, {'IsWaitEnd': True})
+        self.assertIs(wait_ev.data.nxt.v, settle_ev)
+        self.assertEqual(settle_ev.data.params.data, {'Frames': 2, 'IsWaitEnd': True})
+        self.assertIs(settle_ev.data.nxt.v, esc_events['Event24'])
+        # Idempotent when called a second time (e.g. auto_skip + skip_locked_cutscenes).
+        guarded_again, guarded_evs_again = self.q.guard_banc_changes(guarded_bytes)
+        self.assertEqual(guarded_evs_again, [])
+        self.assertEqual(guarded_again, guarded_bytes)
 
     def test_kokiri_sword_chest_skips_sword_cutscene(self):
         source = self._flow(self.q.SWORD_CHEST_FLOW)

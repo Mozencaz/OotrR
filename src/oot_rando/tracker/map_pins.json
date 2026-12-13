@@ -200,10 +200,6 @@
     "x": -3.501,
     "z": 75.09
    },
-   "Graveyard Dampe Race Hookshot Chest": {
-    "x": -7.726,
-    "z": 74.449
-   },
    "Graveyard Freestanding PoH": {
     "age": "adult"
    },
@@ -220,13 +216,17 @@
     ],
     "x": 48.069,
     "z": 2.469
+   },
+   "Graveyard Dampe Race Hookshot Chest (adult)": {
+    "x": -7.726,
+    "z": 74.449
    }
   },
   "HountedWasteland": {
-   "Wasteland Chest": {
+   "Wasteland Chest (adult)": {
     "age": "adult"
    },
-   "Wasteland GS": {
+   "Wasteland GS (adult)": {
     "age": "adult"
    }
   },
@@ -264,10 +264,10 @@
     "x": -27.811,
     "z": -167.368
    },
-   "HC Storms GRotto Pot 1": {
+   "HC Storms Grotto Pot 1": {
     "age": "child"
    },
-   "HC Storms GRotto Pot 2": {
+   "HC Storms Grotto Pot 2": {
     "age": "child"
    },
    "HC Storms Grotto Tree": {
@@ -384,7 +384,7 @@
    }
   },
   "KakarikoVillage": {
-   "KaK Skullhouse Grotto Hive 3 (adult)": {
+   "Kak Skullhouse Grotto Hive 3 (adult)": {
     "x": -12.078,
     "z": 67.869
    },
@@ -464,27 +464,6 @@
    }
   },
   "KokiriForest": {
-   "KF GS Bean Patch": {
-    "maps": [
-     "KokiriForest_Child"
-    ],
-    "x": 8.242,
-    "z": -23.306
-   },
-   "KF GS House of Twins": {
-    "maps": [
-     "KokiriForest_Child"
-    ],
-    "x": 18.04,
-    "z": 18.876
-   },
-   "KF GS Know It All House": {
-    "maps": [
-     "KokiriForest_Child"
-    ],
-    "x": -83.79,
-    "z": -17.619
-   },
    "KF Hyrule Exit Gift from Saria": {
     "age": "both",
     "maps": [
@@ -521,6 +500,27 @@
    "KF Storms Grotto Chest": {
     "x": -51.627,
     "z": -61.806
+   },
+   "KF GS Bean Patch (child)": {
+    "maps": [
+     "KokiriForest_Child"
+    ],
+    "x": 8.242,
+    "z": -23.306
+   },
+   "KF GS Know It All House (child)": {
+    "maps": [
+     "KokiriForest_Child"
+    ],
+    "x": -83.79,
+    "z": -17.619
+   },
+   "KF GS Twins House (adult)": {
+    "maps": [
+     "KokiriForest_Child"
+    ],
+    "x": 18.04,
+    "z": 18.876
    }
   },
   "LakeHylia": {
@@ -670,10 +670,6 @@
     "x": -13.598,
     "z": -15.443
    },
-   "Market Treasure Chest Game Reward": {
-    "x": -65.384,
-    "z": 11.028
-   },
    "Rauru's Gift": {
     "maps": [
      "Market_Child"
@@ -705,6 +701,10 @@
     "x": 76.269,
     "z": -35.08,
     "age": "both"
+   },
+   "Market Treasure Chest Game Reward (child)": {
+    "x": -65.384,
+    "z": 11.028
    }
   },
   "SacredForestMeadow": {
@@ -801,7 +801,11 @@
     "x": 61.239,
     "z": 47.304
    },
-   "ZF Hidden Cave Pot (adult)": {
+   "ZF Hidden Cave Pot 1 (adult)": {
+    "x": 67.105,
+    "z": 31.618
+   },
+   "ZF Hidden Cave Pot 2 (adult)": {
     "x": 67.105,
     "z": 31.618
    }
@@ -1487,7 +1491,7 @@
      ],
      [
       "Graveyard",
-      "Graveyard Dampe Race Hookshot Chest"
+      "Graveyard Dampe Race Hookshot Chest (adult)"
      ],
      [
       "Graveyard",
@@ -1512,11 +1516,11 @@
     "checks": [
      [
       "HountedWasteland",
-      "Wasteland GS"
+      "Wasteland GS (adult)"
      ],
      [
       "HountedWasteland",
-      "Wasteland Chest"
+      "Wasteland Chest (adult)"
      ]
     ]
    }
@@ -1529,11 +1533,11 @@
     "checks": [
      [
       "HyruleCastle",
-      "HC Storms GRotto Pot 1"
+      "HC Storms Grotto Pot 1"
      ],
      [
       "HyruleCastle",
-      "HC Storms GRotto Pot 2"
+      "HC Storms Grotto Pot 2"
      ]
     ]
    },
@@ -1692,15 +1696,15 @@
     "checks": [
      [
       "KakarikoVillage",
-      "KaK Skullhouse Grotto Hive 1 (adult)"
+      "Kak Skullhouse Grotto Hive 1 (adult)"
      ],
      [
       "KakarikoVillage",
-      "KaK Skullhouse Grotto Hive 2 (adult)"
+      "Kak Skullhouse Grotto Hive 2 (adult)"
      ],
      [
       "KakarikoVillage",
-      "KaK Skullhouse Grotto Hive 3 (adult)"
+      "Kak Skullhouse Grotto Hive 3 (adult)"
      ]
     ]
    },
@@ -1734,11 +1738,11 @@
     "checks": [
      [
       "KakarikoVillage",
-      "KaK Outside Grannys Cauldron Pot 1 (child)"
+      "Kak Outside Granny's Cauldron Pot 1 (child)"
      ],
      [
       "KakarikoVillage",
-      "KaK Outside Grannys Cauldron Pot 2 (child)"
+      "Kak Outside Granny's Cauldron Pot 2 (child)"
      ]
     ]
    },
@@ -1749,11 +1753,11 @@
     "checks": [
      [
       "KakarikoVillage",
-      "KaK Near Potion Shop Pot 1 (child)"
+      "Kak Near Potion Shop Pot 1 (child)"
      ],
      [
       "KakarikoVillage",
-      "KaK Near Potion Shop Pot 2 (child)"
+      "Kak Near Potion Shop Pot 2 (child)"
      ]
     ]
    }
@@ -1840,7 +1844,7 @@
     ]
    },
    {
-    "name": "KF Near Know it All Brothers House Pots",
+    "name": "KF Near Know It All Brothers House Pots",
     "x": -79.125,
     "z": -5.114,
     "checks": [
@@ -1850,7 +1854,7 @@
      ],
      [
       "KokiriForest",
-      "KF Near Know it All Brothers House Pot 2 (child)"
+      "KF Near Know It All Brothers House Pot 2 (child)"
      ]
     ]
    }

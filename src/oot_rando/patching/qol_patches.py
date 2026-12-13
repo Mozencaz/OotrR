@@ -321,18 +321,22 @@ def flow_path(name):
 # ``EventQueryIsEventSkipedMostRecent`` an ``EventEventFadeIn``), the window now
 # fades the screen back in itself when it was skipped.
 SKIP_END_FADE_IN_TYPE = 2
-SKIP_FADE_IN_PARAMS = {'IsNoPlayAnime': False, 'Color': 0, 'Length': 1, 'IsWaitEnd': False}
+# ``Length`` on ``UISystemActor.EventEventFadeIn`` is a duration enum (``1`` = ~30-frame UI close
+# animation when ``IsNoPlayAnime=False``), NOT a 1-frame count. Using ``IsNoPlayAnime=True`` and
+# ``IsWaitEnd=True`` closes ``EventFade_00`` directly and synchronously in 1 frame so a downstream
+# ``EventEventFadeOut`` (e.g. ``Dm_DeathMtCrater_0000``, ``Dm_HrlField_0000``, ``AllSage``,
+# ``Goto_HyruleCastle``) never collides on ``UISystemActor`` / ``EventFade_00``.
+SKIP_FADE_IN_PARAMS = {'IsNoPlayAnime': True, 'Color': 0, 'Length': 1, 'IsWaitEnd': True}
 
 
-def add_skip_window(raw, fade_in=True):
+def add_skip_window(raw):
     """Wrap every root entry of a cutscene flow in a native skip window.
 
     ``EventSystemActor.EventTriggerSkipAcceptStart`` becomes the entry's first
     event; ``EventTriggerSkipEnd`` follows the last join of the entry's top-level
     chain (the cleanup after it — camera reset, ducking release — still runs),
-    or ends the chain when it has no join. ``fade_in``: a skip fades the screen
-    back in (see :data:`SKIP_END_FADE_IN_TYPE`; False rebuilds seeds made before
-    19/11). Returns (bytes, report).
+    or ends the chain when it has no join, and fades the screen back in
+    (see :data:`SKIP_END_FADE_IN_TYPE`). Returns (bytes, report).
     """
     from evfl.actor import Actor
     from evfl.common import ActorIdentifier, StringHolder
@@ -369,20 +373,17 @@ def add_skip_window(raw, fade_in=True):
                for name in ('EventTriggerSkipAcceptStart', 'EventTriggerSkipEnd', 'EventWait')}
     location_uis = [e for e in chart.events if isinstance(e.data, ActionEvent)
                     and e.data.actor_action.v.v == LOCATION_UI_ACTION]
-    skipped_query = (holder(actor.queries, 'EventQueryIsEventSkipedMostRecent')
-                     if location_uis or fade_in else None)
-    ui_owner = None
-    if fade_in:
-        ui_actor = next((a for a in chart.actors if a.identifier.name == 'UISystemActor'
-                         and a.identifier.sub_name == ''), None)
-        if ui_actor is None:
-            ui_actor = Actor()
-            ui_actor.identifier = ActorIdentifier('UISystemActor')
-            ui_actor.concurrent_clips = 1
-            ui_actor.params = Container()
-            ui_actor.params.data = dict(GAMEDATA_ACTOR_PARAMS)
-            chart.actors.append(ui_actor)
-        ui_owner = (ui_actor, holder(ui_actor.actions, 'EventEventFadeIn'))
+    skipped_query = holder(actor.queries, 'EventQueryIsEventSkipedMostRecent')
+    ui_actor = next((a for a in chart.actors if a.identifier.name == 'UISystemActor'
+                     and a.identifier.sub_name == ''), None)
+    if ui_actor is None:
+        ui_actor = Actor()
+        ui_actor.identifier = ActorIdentifier('UISystemActor')
+        ui_actor.concurrent_clips = 1
+        ui_actor.params = Container()
+        ui_actor.params.data = dict(GAMEDATA_ACTOR_PARAMS)
+        chart.actors.append(ui_actor)
+    ui_owner = (ui_actor, holder(ui_actor.actions, 'EventEventFadeIn'))
     location_names = {}   # deferred frame event -> (LocationName, (actor, action))
 
     def gamedata_owner():
@@ -514,7 +515,7 @@ def add_skip_window(raw, fade_in=True):
         for index, anchor in enumerate(ends):
             end = new_event(f'RandoSkipEnd_{entry.name}_{index}', 'EventTriggerSkipEnd',
                             {'SpecialEventActionType': 4,
-                             'FadeInType': SKIP_END_FADE_IN_TYPE if fade_in else 0})
+                             'FadeInType': SKIP_END_FADE_IN_TYPE})
             end.data.nxt = anchor.data.nxt
             anchor.data.nxt = make_index(end)
             entry_ends.append(end)
@@ -523,22 +524,21 @@ def add_skip_window(raw, fade_in=True):
         if deferred:
             for record in records:
                 record['location_ui'] = deferred
-        if fade_in:
-            for index, (end, record) in enumerate(zip(entry_ends, records)):
-                after = end.data.nxt.v if end.data.nxt is not None else None
-                fade = new_event(f'RandoSkipFadeIn_{entry.name}_{index}', None, dict(SKIP_FADE_IN_PARAMS), ui_owner)
-                fade.data.nxt = make_index(after)
-                check = Event()
-                check.name, check.data = f'RandoSkipFadeCheck_{entry.name}_{index}', SwitchEvent()
-                check.data.actor, check.data.actor_query = make_rindex(actor), make_rindex(skipped_query)
-                check.data.params = None
-                check.data.cases = {0: make_index(fade)}   # case 0 = skipped
-                if after is not None:
-                    check.data.cases[1] = make_index(after)
-                chart.events.append(check)
-                expected[check.name] = None
-                end.data.nxt = make_index(check)
-                record['fade_in'] = fade.name
+        for index, (end, record) in enumerate(zip(entry_ends, records)):
+            after = end.data.nxt.v if end.data.nxt is not None else None
+            fade = new_event(f'RandoSkipFadeIn_{entry.name}_{index}', None, dict(SKIP_FADE_IN_PARAMS), ui_owner)
+            fade.data.nxt = make_index(after)
+            check = Event()
+            check.name, check.data = f'RandoSkipFadeCheck_{entry.name}_{index}', SwitchEvent()
+            check.data.actor, check.data.actor_query = make_rindex(actor), make_rindex(skipped_query)
+            check.data.params = None
+            check.data.cases = {0: make_index(fade)}   # case 0 = skipped
+            if after is not None:
+                check.data.cases[1] = make_index(after)
+            chart.events.append(check)
+            expected[check.name] = None
+            end.data.nxt = make_index(check)
+            record['fade_in'] = fade.name
         report += records
     if not report:
         raise ValueError('No cutscene entry to make skippable.')
@@ -555,12 +555,11 @@ def add_skip_window(raw, fade_in=True):
             raise ValueError('Cutscene entry not attached to the skip window.')
         if events[record['after']].data.nxt.v.name != record['end']:
             raise ValueError('Misplaced skip window end.')
-        if fade_in:
-            check = events[record['end']].data.nxt.v
-            fade = check.data.cases[0].v
-            if (check.data.actor_query.v.v != 'EventQueryIsEventSkipedMostRecent'
-                    or fade.name != record['fade_in'] or fade.data.actor_action.v.v != 'EventEventFadeIn'):
-                raise ValueError('Skip window without its fade-in: ' + record['entry'])
+        check = events[record['end']].data.nxt.v
+        fade = check.data.cases[0].v
+        if (check.data.actor_query.v.v != 'EventQueryIsEventSkipedMostRecent'
+                or fade.name != record['fade_in'] or fade.data.actor_action.v.v != 'EventEventFadeIn'):
+            raise ValueError('Skip window without its fade-in: ' + record['entry'])
     return result, report
 
 
@@ -608,7 +607,16 @@ def is_world_change(actor, action):
     """An action never skipped (see above): a world actor changes on screen."""
     return actor in SKIP_WORLD_CHANGE_ACTORS or action in SKIP_WORLD_CHANGE_ACTIONS
 SKIP_BARRIER_ACTIONS = ('EventTransition', 'EventTriggerRequestAutoSave')
-SKIP_REPLAY_PLAYER_WARPS = ('EventPlayerWarpToTargetPosAndRot', 'EventPlayerWarpToStarterLinkAnchor')
+SKIP_REPLAY_WARP_ACTIONS = (
+    'EventPlayerWarpToTargetPosAndRot',
+    'EventPlayerWarpToStarterLinkAnchor',
+    'EventPlayerWarpToTargetActor',
+    'EventWarpToTargetPosAndRot',
+    'EventWarpToHomeMatrix',
+    'EventWarpToTargetActor',
+)
+SKIP_COSMETIC_WARP_ACTORS = ('Dm_Locator', 'Npc_Navi')
+SKIP_REPLAY_PLAYER_WARPS = SKIP_REPLAY_WARP_ACTIONS
 SKIP_BARRIER_WORDS = ('Pouch', 'Challenge', 'AddOrSub', 'Death', 'Equip', 'Create',
                       'DoCommand', 'KeyInput', 'Ocarina', 'Instrument', 'Pause', 'Boots', 'ForbidScreenDucking',
                       'Skip', 'Quit', 'Banc', 'SaveData', 'ShowItem', 'RupeeDisplay', 'Error', 'Dungeon',
@@ -625,15 +633,22 @@ SKIP_COSMETIC_WORDS = ('PlayAS', 'EventWait', 'XLink', 'Comment', 'Camera', 'Off
 SKIP_INPUT_QUERIES = ('TalkChoice', 'Input', 'Skiped', 'Ocarina', 'Melody')
 
 
+def _is_replayable_param_value(value):
+    return isinstance(value, (bool, int, float, str)) or (
+        isinstance(value, list) and all(isinstance(x, (bool, int, float, str)) for x in value)
+    )
+
+
 def skip_action_class(actor, action, params):
     """'replay', 'cosmetic' or 'barrier' for one action event."""
     if is_world_change(actor, action) or action in SKIP_FADE_OUT_ACTIONS:
         return 'barrier'
-    if actor == 'Player_Event' and action in SKIP_REPLAY_PLAYER_WARPS:
-        return 'replay'
+    if action in SKIP_REPLAY_WARP_ACTIONS and actor not in SKIP_COSMETIC_WARP_ACTORS:
+        values = list((params or {}).values())
+        return 'replay' if all(_is_replayable_param_value(v) for v in values) else 'barrier'
     if action in SKIP_REPLAY_ACTIONS:
         values = list((params or {}).values())
-        return 'replay' if all(isinstance(v, (bool, int, float, str)) for v in values) else 'barrier'
+        return 'replay' if all(_is_replayable_param_value(v) for v in values) else 'barrier'
     if action in SKIP_BARRIER_ACTIONS:
         return 'barrier'
     if action == 'EventTalk' and (params or {}).get('ChoiceNumber', 0):
@@ -952,10 +967,28 @@ def add_skip_windows_with_replay(raw, load_flow=None, external_entries=(), allow
             collection.append(found)
         return found
 
+    # Serialize any non-blocking ``UISystemActor.EventEventFadeIn`` inside windowed flows so
+    # watching one window and pressing ``+`` on the next (or reaching a downstream
+    # ``EventEventFadeOut``) never collides with an in-flight 30-frame ``EventFade_00`` close.
+    for ev in chart.events:
+        if ev.name.startswith('Rando') or not isinstance(ev.data, ActionEvent):
+            continue
+        act_name = ev.data.actor_action.v.v if ev.data.actor_action and ev.data.actor_action.v else ''
+        act_owner = ev.data.actor.v.identifier.name if ev.data.actor and ev.data.actor.v else ''
+        if act_owner == 'UISystemActor' and act_name == 'EventEventFadeIn' and ev.data.params is not None:
+            pdata = ev.data.params.data
+            if not pdata.get('IsNoPlayAnime') or not pdata.get('IsWaitEnd'):
+                pdata['IsNoPlayAnime'] = True
+                pdata['IsWaitEnd'] = True
+                expected[ev.name]['IsNoPlayAnime'] = True
+                expected[ev.name]['IsWaitEnd'] = True
+
     system = ensure_actor('EventSystemActor')
     start_action = holder(system.actions, 'EventTriggerSkipAcceptStart')
     end_action = holder(system.actions, 'EventTriggerSkipEnd')
     skipped_query = holder(system.queries, 'EventQueryIsEventSkipedMostRecent')
+    ui_actor = ensure_actor('UISystemActor')
+    fade_in_act = holder(ui_actor.actions, 'EventEventFadeIn')
     counter = [0]
     def new_action(prefix, actor, action, params):
         counter[0] += 1
@@ -982,7 +1015,7 @@ def add_skip_windows_with_replay(raw, load_flow=None, external_entries=(), allow
             'RandoSkipEnd',
             system,
             end_action,
-            {'SpecialEventActionType': 4, 'FadeInType': SKIP_END_FADE_IN_TYPE if has_dlg else 0},
+            {'SpecialEventActionType': 4, 'FadeInType': SKIP_END_FADE_IN_TYPE},
         )
         # predecessor of the run -> start
         if previous is None:
@@ -991,37 +1024,35 @@ def add_skip_windows_with_replay(raw, load_flow=None, external_entries=(), allow
             _redirect(previous, start, chart)
         start.data.nxt = make_index(first[0])
         _redirect(last, end, chart)
-        after = exit_
         on_skip_steps = []
         if has_dlg:
             gs_actor = ensure_actor('GameSystemActor')
             close_dlg_act = holder(gs_actor.actions, 'EventCloseMessageDialog')
-            ui_actor = ensure_actor('UISystemActor')
-            fade_in_act = holder(ui_actor.actions, 'EventEventFadeIn')
             on_skip_steps.append(new_action('RandoSkipCloseDialog', gs_actor, close_dlg_act, {'IsWaitEnd': True}))
-            on_skip_steps.append(new_action('RandoSkipFadeIn', ui_actor, fade_in_act, dict(SKIP_FADE_IN_PARAMS)))
         if writes:
             on_skip_steps.extend(
                 new_action('RandoSkipReplay', w.data.actor.v, w.data.actor_action.v,
                            w.data.params.data if w.data.params is not None else {})
                 for w in writes
             )
-        if on_skip_steps:
-            for a, b in zip(on_skip_steps, on_skip_steps[1:]):
-                a.data.nxt = make_index(b)
-            on_skip_steps[-1].data.nxt = make_index(exit_)
-            counter[0] += 1
-            check = Event()
-            check.name, check.data = f'RandoSkipCheck_{counter[0]}', SwitchEvent()
-            check.data.actor, check.data.actor_query = make_rindex(system), make_rindex(skipped_query)
-            check.data.params = None
-            check.data.cases = {0: make_index(on_skip_steps[0])}
-            if exit_ is not None:
-                check.data.cases[1] = make_index(exit_)
-            chart.events.append(check)
-            expected[check.name] = None
-            after = check
-        end.data.nxt = make_index(after)
+        # Pressing ``+`` always fades ``EventFade_00`` out to black before jumping to ``RandoSkipEnd``;
+        # close ``EventFade_00`` synchronously in 1 frame on ``case 0`` after replaying state/warps so
+        # non-dialogue windows never leave the screen black or collide with downstream ``EventEventFadeOut``.
+        on_skip_steps.append(new_action('RandoSkipFadeIn', ui_actor, fade_in_act, dict(SKIP_FADE_IN_PARAMS)))
+        for a, b in zip(on_skip_steps, on_skip_steps[1:]):
+            a.data.nxt = make_index(b)
+        on_skip_steps[-1].data.nxt = make_index(exit_)
+        counter[0] += 1
+        check = Event()
+        check.name, check.data = f'RandoSkipCheck_{counter[0]}', SwitchEvent()
+        check.data.actor, check.data.actor_query = make_rindex(system), make_rindex(skipped_query)
+        check.data.params = None
+        check.data.cases = {0: make_index(on_skip_steps[0])}
+        if exit_ is not None:
+            check.data.cases[1] = make_index(exit_)
+        chart.events.append(check)
+        expected[check.name] = None
+        end.data.nxt = make_index(check)
         rec = {'entry': entry.name, 'from': first[0].name, 'to': last[0].name,
                'replayed': [w.name for w in writes]}
         if has_dlg:
@@ -1033,6 +1064,148 @@ def add_skip_windows_with_replay(raw, load_flow=None, external_entries=(), allow
     if params_by_event(parse_flow(result)) != expected:
         raise ValueError('The skip windows changed other parameters.')
     return result, report
+
+
+# Gameplay flows whose skippable ``TimelineEvent``s or ``+`` windows can reach
+# ``GameSystemActor.EventReserveBancChange`` while an incoming ``LoadingFade_00``
+# (``Screen[55]``, ``flags=0x40101`` auto-unload-on-close) is still animating closed.
+MANUAL_SKIP_BANC_GUARD_FLOWS = (
+    'Defeat_Ganon',
+    'Dm_SY_BancChangeArrive',
+    'Dm_SY_BancChange_EscapeDungeon',
+    'DoorOfTime',
+    'DreamBossStage',
+    'DreamBossStage.110',
+    'Get_StoneOfWater',
+    'Goto_HyruleCastle',
+    'Market_Adult_Field_AdultToChild',
+    'Market_Child_Field_ChildToAdult',
+    'Npc_Kaepora_DeathMountainTrail',
+    'SageOfSpirit',
+    'SageOfSpirit_RescueCarpenter',
+)
+
+
+def guard_banc_changes(raw):
+    """Precede reachable ``EventReserveBancChange`` nodes with ``EventWaitCloseLoadingFade`` + 2f settle.
+
+    Idempotent: nodes already guarded by ``RandoWaitCloseLoading_<name>`` are skipped.
+    Returns ``(patched_bytes, guarded_event_names)``.
+    """
+    from evfl.actor import Actor
+    from evfl.common import ActorIdentifier, StringHolder
+    from evfl.container import Container
+    from evfl.event import ActionEvent, Event
+    from evfl.util import make_index, make_rindex
+    from oot_rando.patching.event_patch import GAMEDATA_ACTOR_PARAMS
+
+    flow = parse_flow(raw)
+    chart = flow.flowchart
+    if chart is None:
+        return raw, []
+    expected = params_by_event(flow)
+    events_by_name = {e.name: e for e in chart.events}
+
+    def ensure_actor(actor_name):
+        found = next(
+            (a for a in chart.actors if a.identifier.name == actor_name and a.identifier.sub_name == ''),
+            None,
+        )
+        if found is None:
+            found = Actor()
+            found.identifier = ActorIdentifier(actor_name)
+            found.concurrent_clips = 1
+            found.params = Container()
+            found.params.data = dict(GAMEDATA_ACTOR_PARAMS)
+            chart.actors.append(found)
+        return found
+
+    def ensure_action(actor_obj, action_name):
+        found = next((a for a in actor_obj.actions if a.v == action_name), None)
+        if found is None:
+            found = StringHolder(action_name)
+            actor_obj.actions.append(found)
+        return found
+
+    reserve_events = [
+        ev for ev in list(chart.events)
+        if not ev.name.startswith('Rando')
+        and isinstance(ev.data, ActionEvent)
+        and (ev.data.actor_action.v.v if ev.data.actor_action and ev.data.actor_action.v else '') == 'EventReserveBancChange'
+    ]
+    guarded = []
+    for ev in reserve_events:
+        wait_close_name = f'RandoWaitCloseLoading_{ev.name}'
+        settle_name = f'RandoLoadingUnloadSettle_{ev.name}'
+        if wait_close_name in events_by_name:
+            continue
+        incoming = links_to(chart, ev)
+        if not incoming:
+            continue
+        ui_actor = ensure_actor('UISystemActor')
+        wait_close_act = ensure_action(ui_actor, 'EventWaitCloseLoadingFade')
+        sys_actor = ensure_actor('EventSystemActor')
+        wait_act = ensure_action(sys_actor, 'EventWait')
+
+        wait_close_params = {'IsWaitEnd': True}
+        settle_params = {'Frames': 2, 'IsWaitEnd': True}
+
+        settle_ev = Event()
+        settle_ev.name, settle_ev.data = settle_name, ActionEvent()
+        settle_ev.data.actor = make_rindex(sys_actor)
+        settle_ev.data.actor_action = make_rindex(wait_act)
+        settle_ev.data.params = Container()
+        settle_ev.data.params.data = dict(settle_params)
+        settle_ev.data.nxt = make_index(ev)
+
+        wait_close_ev = Event()
+        wait_close_ev.name, wait_close_ev.data = wait_close_name, ActionEvent()
+        wait_close_ev.data.actor = make_rindex(ui_actor)
+        wait_close_ev.data.actor_action = make_rindex(wait_close_act)
+        wait_close_ev.data.params = Container()
+        wait_close_ev.data.params.data = dict(wait_close_params)
+        wait_close_ev.data.nxt = make_index(settle_ev)
+
+        for owner, kind, key in incoming:
+            if kind == 'nxt':
+                owner.data.nxt = make_index(wait_close_ev)
+            elif kind == 'case':
+                owner.data.cases[key] = make_index(wait_close_ev)
+            elif kind == 'fork':
+                owner.data.forks[key] = make_index(wait_close_ev)
+            else:
+                owner.main_event = make_index(wait_close_ev)
+
+        chart.events.append(wait_close_ev)
+        chart.events.append(settle_ev)
+        events_by_name[wait_close_name] = wait_close_ev
+        events_by_name[settle_name] = settle_ev
+        expected[wait_close_name] = dict(wait_close_params)
+        expected[settle_name] = dict(settle_params)
+        guarded.append(ev.name)
+
+    if not guarded:
+        return raw, []
+    stream = io.BytesIO()
+    flow.write(stream)
+    result = stream.getvalue()
+    if params_by_event(parse_flow(result)) != expected:
+        raise ValueError('The BancChange LoadingFade barrier changed other parameters.')
+    return result, guarded
+
+
+def manual_skip_banc_guard_files(current_flow, flow_names):
+    """Apply :func:`guard_banc_changes` to skippable ``EventReserveBancChange`` flows."""
+    files, report = {}, {}
+    for name in MANUAL_SKIP_BANC_GUARD_FLOWS:
+        if name not in flow_names:
+            continue
+        path = flow_path(name)
+        patched, guarded = guard_banc_changes(current_flow(path))
+        if guarded:
+            files[path] = patched
+            report[name] = guarded
+    return files, report
 
 
 # System flows (item get, chests, guides, boot/title, mini-games) keep their timing.

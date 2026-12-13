@@ -393,9 +393,19 @@ class TestPr4TrackerOverlayAndQt(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             st = self._make_state(Path(td))
 
-            # 2. NewSeedPageQt Goal group, 'random' int combos, and Big Poe reconciliation
+            # 2. NewSeedPageQt Goal & trials / Items & gear groups, 'random' int combos, Big Poe reconciliation, and starting-item locks
             group_names = [g[0] for g in SETTING_GROUPS]
-            self.assertIn("Goal", group_names)
+            self.assertEqual(
+                group_names,
+                [
+                    "World & quests",
+                    "Goal & trials",
+                    "World checks",
+                    "Dungeons & keys",
+                    "Items & gear",
+                    "Logic & souls",
+                ],
+            )
             ns_page = NewSeedPageQt(st)
             self.addCleanup(ns_page.close)
 
@@ -422,10 +432,26 @@ class TestPr4TrackerOverlayAndQt(unittest.TestCase):
             self.assertEqual((ns_page._full_values["big_poe_first_count"], ns_page._full_values["big_poe_count"]), (2, 3))
 
             # Changing ganon_trials to 'random' hides trials row without error
-            ns_page._show_setting_group("Goal")
+            ns_page._show_setting_group("Goal & trials")
             ns_page._on_option_changed("ganon_trials", "random")
             self.assertEqual(ns_page._full_values["ganon_trials"], "random")
             self.assertFalse(ns_page._setting_rows["trials"]["widget"].isVisible())
+
+            for qol_opt in ("free_epona", "free_scarecrow", "blue_fire_arrows"):
+                self.assertEqual(ns_page._setting_rows[qol_opt]["group"], "Quality of life")
+            # Granting a sword or Gerudo Card as a starting item disables & turns off its shuffle checkbox
+            ns_page._apply_preset("everything")
+            ns_page._full_values["start_inventory_from_pool"] = {"Kokiri Sword": 1, "Master Sword": 1}
+            ns_page._sync_starting_item_locks()
+            self.assertFalse(ns_page._full_values["shuffle_kokiri_sword"])
+            self.assertFalse(ns_page._full_values["shuffle_master_sword"])
+            self.assertFalse(ns_page._option_widgets["shuffle_kokiri_sword"][1].isEnabled())
+            self.assertFalse(ns_page._option_widgets["shuffle_master_sword"][1].isEnabled())
+            ns_page._on_option_changed("shuffle_kokiri_sword", True)
+            self.assertFalse(ns_page._full_values["shuffle_kokiri_sword"])
+            ns_page._remove_starting_item("Kokiri Sword")
+            self.assertTrue(ns_page._full_values["shuffle_kokiri_sword"])
+            self.assertTrue(ns_page._option_widgets["shuffle_kokiri_sword"][1].isEnabled())
 
             # 3. MultiworldPageQt reads manifest['archipelago']['slot_name']
             mw_page = MultiworldPageQt(

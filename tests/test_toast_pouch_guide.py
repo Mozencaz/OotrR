@@ -18,6 +18,7 @@ from oot_rando.patching.toast_pouch_guide import (
     GUIDE_ENTRIES,
     MODAL_GUIDE_TAILS,
     OCARINA_GUIDE_ENTRY,
+    OPTIONAL_MODAL_GUIDE_TAILS,
     POUCH_TOAST_ENTRIES,
     patch_action_guide_toasts,
     patch_get_pouch_content,
@@ -176,13 +177,15 @@ class TestToastPouchGuide(unittest.TestCase):
         entries = {e.name: e for e in chart.entry_points}
         events = {e.name: e for e in chart.events}
 
-        for tail in MODAL_GUIDE_TAILS:
+        for tail in (*MODAL_GUIDE_TAILS, *OPTIONAL_MODAL_GUIDE_TAILS):
             self.assertEqual(links_to(chart, events[tail]), [])
 
         progressive.check_converter(entries[progressive.CONVERTER_ENTRY], tokens)
         self.assertIn(bow_gated_arrows.GATE_ENTRY, entries)
-        self.assertIs(entries[OCARINA_GUIDE_ENTRY].main_event.v, events['Event53'])
-        self.assertIn('Dm_SY_Ocarina', entry_transitions(patched, 'ActionGuide'))
+        self.assertTrue(report['ocarina_modal_bypassed'])
+        self.assertIs(entries[OCARINA_GUIDE_ENTRY].main_event.v, events['Event42'])
+        self.assertIn('Dm_SY_Ocarina', entry_transitions(patched, OCARINA_GUIDE_ENTRY))
+        self.assertNotIn('Dm_SY_Ocarina', entry_transitions(patched, 'ActionGuide'))
         self.assertIn(('GetPouchContent', 'GetPouchContentByActorName'), entry_calls(patched, 'ActionGuide'))
         self.assertIn(('GetPouchContent', 'GetPouchContentByActorName'), entry_calls(patched, 'ActionGuideForShop'))
 
@@ -242,7 +245,7 @@ class TestToastPouchGuide(unittest.TestCase):
         chart = parse_flow(patched).flowchart
         entries = {e.name: e for e in chart.entry_points}
         events = {e.name: e for e in chart.events}
-        for tail in MODAL_GUIDE_TAILS:
+        for tail in (*MODAL_GUIDE_TAILS, *OPTIONAL_MODAL_GUIDE_TAILS):
             self.assertEqual(links_to(chart, events[tail]), [])
 
         ag_walked = {ev.name for ev in _intra_flow_events(chart, 'ActionGuide', stop_entries={OCARINA_GUIDE_ENTRY})}
@@ -252,11 +255,10 @@ class TestToastPouchGuide(unittest.TestCase):
             'RandoProgRun_ActionGuide',
             'RandoTrapGot_Bow',
             'RandoKeyHeld_KeyRing_Forest',
-            'RandoOcarinaHeld',
-            'RandoOcarinaTimeHeld',
-            'RandoOcarinaGuide',
         ):
             self.assertIn(expected_hook, ag_walked)
+        for severed_hook in (*MODAL_GUIDE_TAILS, *OPTIONAL_MODAL_GUIDE_TAILS, 'RandoOcarinaTimeHeld'):
+            self.assertNotIn(severed_hook, ag_walked)
         self.assertNotIn('Event44', ag_walked)
         self.assertNotIn('Event88', ag_walked)
 
@@ -286,7 +288,8 @@ class TestToastPouchGuide(unittest.TestCase):
                 actual = list(entries[ep_name]._sub_flow_event_indices)
                 self.assertEqual(len(actual), len(set(actual)))
                 self.assertEqual(set(actual), set(_expected_subflow_indices(chart, entries[ep_name])))
-            self.assertIs(entries[OCARINA_GUIDE_ENTRY].main_event.v, events['Event53'])
+            self.assertTrue(report['ocarina_modal_bypassed'])
+            self.assertIs(entries[OCARINA_GUIDE_ENTRY].main_event.v, events['Event42'])
 
 
 if __name__ == '__main__':

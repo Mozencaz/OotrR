@@ -15,9 +15,7 @@ Without a command, the graphical application starts. Commands:
 * ``ap-give SEED_FOLDER [N]`` — test of the Archipelago reception: lists the items other
   worlds can send, or signals item N to the running game (Hookshot);
 * ``maps-extract GAME.nup FOLDER TEXTURE...`` — decode Map Tracker area maps to PNG (run by the
-  tracker in its own process, so the window stays responsive);
-* ``reload-test GAME.nup SEED_FOLDER a|b|off`` — in-game test: is a mod file rewritten
-  while the game runs read again (Kokiri Forest message board)?
+  tracker in its own process, so the window stays responsive).
 """
 import sys
 
@@ -74,9 +72,6 @@ def _run(argv=None):
         return client(argv)
     if command == 'ap-give':
         return ap_give(argv)
-    if command == 'reload-test':
-        from oot_rando.archipelago.reload_test import main as reload_test
-        return reload_test(argv)
     if command in ('mod-manager', 'mods', 'midnas-devotion'):
         from oot_rando.midnas_devotion.launcher import main as mod_manager
         return mod_manager(argv)

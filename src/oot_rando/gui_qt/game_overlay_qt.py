@@ -733,7 +733,7 @@ sendSnapshot();
                 continue
             matched = is_known_game_pid or any(
                 tok in cap_low or tok in cls_low
-                for tok in ("longshot", "hookshot", "ship of harkinian", "soh", "ocarina")
+                for tok in ("longshot", "hookshot", "ocarina")
             )
             rank = (1 if is_known_game_pid else 0, w * h)
             if matched and rank > best_rank:

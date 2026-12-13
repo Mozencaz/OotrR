@@ -1420,6 +1420,7 @@ def describe_save_slot(slot_name: str) -> Dict[str, Any]:
 COMPANION_MOD_FOLDER = "impshot-companion"
 COMPANION_MOD_ID = "impshot/companion"
 COMPANION_PERMISSIONS: Tuple[str, ...] = (
+    "actors.read",
     "state.read",
     "items.read",
     "items.grant",
@@ -1467,13 +1468,18 @@ _DESTRUCTION_OR_DEATH_ID_TOKENS = (
 
 
 def build_seed_actors_map(seed_dir: Path | str) -> Dict[str, Dict[str, str]]:
-    """Extract derived/hashed actor lookup ``{actor: {actor, label}}`` for companion HUD toasts."""
+    """Extract derived/hashed actor & chest flag lookup ``{key: {actor, label, source}}`` for companion HUD toasts."""
+    from oot_rando.catalog.hashing import murmur3
+
     sdir = Path(seed_dir)
     out: Dict[str, Dict[str, str]] = {}
+    spoiler_by_gid: Dict[str, Dict[str, str]] = {}
+    seed_id = ""
     spoiler_p = sdir / "spoiler.json"
     if spoiler_p.is_file():
         with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
             doc = json.loads(spoiler_p.read_text(encoding="utf-8"))
+            seed_id = str(doc.get("seed_id") or "").strip()
             for row in doc.get("placements") or ():
                 if not isinstance(row, dict):
                     continue
@@ -1501,6 +1507,8 @@ def build_seed_actors_map(seed_dir: Path | str) -> Dict[str, Dict[str, str]]:
                 # sources (pots, crates, bushes, rocks, beehives, trees, signs, Gold Skulltulas, enemies),
                 # which fire items.checked on actor destruction/death BEFORE Link walks over the drop!
                 row_id = str(row.get("id") or "").strip()
+                if row_id:
+                    spoiler_by_gid[row_id] = entry
                 is_destruction_or_death = (
                     actor.startswith(("Obj_RandoOnce_", "Shop_RandoOnce_"))
                     or reward.endswith("_GS")
@@ -1522,6 +1530,8 @@ def build_seed_actors_map(seed_dir: Path | str) -> Dict[str, Dict[str, str]]:
     if manifest_p.is_file():
         with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
             mdoc = json.loads(manifest_p.read_text(encoding="utf-8"))
+            if not seed_id:
+                seed_id = str(mdoc.get("seed_id") or "").strip()
             ap_sec = mdoc.get("archipelago")
             if isinstance(ap_sec, dict):
                 from oot_rando.catalog import ap_items
@@ -1535,6 +1545,61 @@ def build_seed_actors_map(seed_dir: Path | str) -> Dict[str, Dict[str, str]]:
                         lbl = f"{it_name} ({player})"
                         ap_act = ap_items.ap_actor(ap_items.ap_item(lbl))
                         out.setdefault(ap_act, {"actor": ap_act, "label": lbl})
+
+    tracking_p = sdir / "tracking.json"
+    if tracking_p.is_file():
+        with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
+            tdoc = json.loads(tracking_p.read_text(encoding="utf-8"))
+            if not seed_id:
+                seed_id = str(tdoc.get("seed_id") or "").strip()
+            seed16 = seed_id[:16]
+            checks = tdoc.get("checks")
+            if len(seed16) == 16 and isinstance(checks, dict):
+                for raw_gid, tr in checks.items():
+                    gid = str(raw_gid or "").strip()
+                    if not gid or not isinstance(tr, dict):
+                        continue
+                    if any(tok in gid for tok in _DESTRUCTION_OR_DEATH_ID_TOKENS):
+                        continue
+                    coll = tr.get("collection")
+                    if not isinstance(coll, dict) or coll.get("type") != "bool":
+                        continue
+                    raw_hash = str(coll.get("hash") or "").strip()
+                    if not raw_hash.isdigit():
+                        continue
+                    chest_flag = f"RandoCheck.{seed16}.{gid}"
+                    if murmur3(chest_flag) != int(raw_hash):
+                        continue
+                    base_entry = spoiler_by_gid.get(gid)
+                    if base_entry is not None:
+                        chest_entry = dict(base_entry)
+                    else:
+                        c_actor = str(tr.get("actor") or "").strip()
+                        if not c_actor:
+                            continue
+                        chest_entry = {"actor": c_actor}
+                        c_label = str(tr.get("item") or tr.get("reward") or "").strip()
+                        if c_label:
+                            chest_entry["label"] = c_label
+                    c_reward = chest_entry.get("actor", "")
+                    if (
+                        not c_reward
+                        or c_reward.startswith(("Obj_RandoOnce_", "Shop_RandoOnce_"))
+                        or c_reward.endswith("_GS")
+                    ):
+                        continue
+                    chest_entry["source"] = "chest"
+                    out[chest_flag] = chest_entry
+                    if "#" in gid:
+                        tail = gid.rsplit("#", 1)[-1]
+                        if tail.isdigit():
+                            dec_h = int(tail)
+                            hex_full = f"{dec_h:016x}"
+                            hex_short = f"{dec_h:x}"
+                            out.setdefault(hex_full, chest_entry)
+                            if hex_short != hex_full:
+                                out.setdefault(hex_short, chest_entry)
+                            out.setdefault(tail, chest_entry)
     return out
 
 
