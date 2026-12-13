@@ -79,6 +79,35 @@ class ForgingUiHelpersTests(unittest.TestCase):
         self.assertEqual(golden_high["wallet_badge"], "Giant's Wallet (1000)")
         self.assertNotIn("Membership Card", golden_high["prereq"])
 
+    def test_tk_forging_mode_callbacks_match_apply_full_signature(self):
+        import inspect
+        from oot_rando.gui import randomizer_gui as tk_gui
+
+        sig = inspect.signature(tk_gui.Application.apply_full)
+        self.assertEqual(list(sig.parameters), ["self", "values"])
+
+        applied = []
+
+        class _StubTkApp:
+            def __init__(self):
+                self._vals = dict(rando_options.defaults(), multi_piece_forging=True, shuffle_chests=True)
+
+            def full_values(self):
+                return dict(self._vals)
+
+            def apply_full(self, values):
+                applied.append(dict(values))
+                self._vals = dict(values)
+
+        stub = _StubTkApp()
+        tk_gui.Application.apply_forging_standalone(stub)
+        self.assertFalse(applied[-1]["shuffle_chests"])
+        self.assertTrue(rando_options.is_standalone_forging(applied[-1]))
+
+        tk_gui.Application.apply_forging_integrated(stub)
+        self.assertTrue(applied[-1]["shuffle_chests"])
+        self.assertTrue(applied[-1]["multi_piece_forging"])
+
 
 class ForgingQtWidgetTests(unittest.TestCase):
     @classmethod

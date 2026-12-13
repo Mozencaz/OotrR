@@ -59,7 +59,7 @@ def _is_reserved_mod_entry(entry_name: str) -> bool:
     return low.startswith(("oot_randomizer_", "local~"))
 
 MIDNA_MERGE_META_FILENAME = ".midna_merge_meta.json"
-MIDNA_MERGE_SCHEMA_VERSION = 3
+MIDNA_MERGE_SCHEMA_VERSION = 4
 
 UI_MERGE_EXTS = (".blarc.zs", ".blarc", ".bntx.zs", ".bntx")
 ACTOR_PACK_EXTS = (".pack.zs", ".pack")

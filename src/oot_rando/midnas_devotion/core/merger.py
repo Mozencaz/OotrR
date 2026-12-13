@@ -40,9 +40,11 @@ from oot_rando.midnas_devotion.core.config import (
 )
 from oot_rando.midnas_devotion.core.formats import (
     BARS_EXTS,
+    BGM_STATIC_BARS_REL,
     EFFECT_FILE_INFO_REL,
     RSDB_EXTS,
     CodecBundle,
+    collect_stream_bwav_headers,
     ensure_mod_restbl_headroom,
     merge_actor_pack_layers,
     merge_bars_files,
@@ -236,9 +238,11 @@ def _auto_merge_shared_bars(
     duplicate ``.bars`` files from individual standalone mods so the merged table takes effect.
     """
     bars_owners: Dict[str, List[Tuple[str, str]]] = {}
+    stream_layer_roots: List[Tuple[str, str]] = []
 
     merged_romfs = os.path.join(merged_dir, "romfs")
     if os.path.isdir(merged_romfs):
+        stream_layer_roots.append(("Merged_Zelda_Rando", merged_dir))
         for rel in cfg._walk_romfs_rel(merged_dir):
             if rel.endswith(BARS_EXTS):
                 bars_owners.setdefault(rel, []).append(("Merged_Zelda_Rando", os.path.join(merged_romfs, *rel.split("/"))))
@@ -247,32 +251,56 @@ def _auto_merge_shared_bars(
         mod_dir = os.path.join(cfg.target_mods_dir, mod_name)
         if not os.path.isdir(os.path.join(mod_dir, "romfs")):
             continue
+        stream_layer_roots.append((mod_name, mod_dir))
         for rel in cfg._walk_romfs_rel(mod_dir):
             if rel.endswith(BARS_EXTS):
                 bars_owners.setdefault(rel, []).append((mod_name, os.path.join(mod_dir, "romfs", *rel.split("/"))))
+
+    stream_bwavs = collect_stream_bwav_headers(stream_layer_roots)
+    if stream_bwavs:
+        bars_owners.setdefault(BGM_STATIC_BARS_REL, [])
 
     merged_bars_rels: List[str] = []
     restbl_bumps: Dict[str, Tuple[int, int]] = {}
 
     for rel, sources in sorted(bars_owners.items()):
-        if len(sources) < 2:
+        rel_stream_bwavs = stream_bwavs if rel == BGM_STATIC_BARS_REL else None
+        if len(sources) < 2 and not rel_stream_bwavs:
             continue
         rel_parts = rel.split("/")
         van_p = os.path.join(cfg.romfs_dir, *rel_parts)
         if not os.path.isfile(van_p):
-            log(f"   - Skipping {rel} auto-merge (not found in vanilla romfs/)")
-            continue
+            if len(sources) == 1 and rel_stream_bwavs and os.path.isfile(sources[0][1]):
+                van_p = sources[0][1]
+            else:
+                log(f"   - Skipping {rel} auto-merge (not found in vanilla romfs/)")
+                continue
 
         out_p = os.path.join(merged_dir, "romfs", *rel_parts)
         os.makedirs(os.path.dirname(out_p), exist_ok=True)
-        merged_sz, van_sz, applied, conflicts = merge_bars_files(van_p, sources, out_p, codecs)
+        merged_sz, van_sz, applied, conflicts = merge_bars_files(
+            van_p,
+            sources,
+            out_p,
+            codecs,
+            stream_bwavs=rel_stream_bwavs,
+        )
+        if len(sources) < 2 and not applied:
+            if os.path.isfile(out_p) and not any(n == "Merged_Zelda_Rando" for n, _ in sources):
+                os.remove(out_p)
+            continue
         merged_bars_rels.append(rel)
 
         # Canonical RESTBL keys use forward slashes without the .zs suffix.
         canon_key = rel[:-3] if rel.endswith(".zs") else rel
         restbl_bumps[canon_key] = (merged_sz, van_sz)
 
-        mod_list_str = " + ".join(name for name, _ in sources)
+        mod_names_logged = [name for name, _ in sources]
+        if rel_stream_bwavs:
+            for smod, _, _ in rel_stream_bwavs.values():
+                if smod not in mod_names_logged:
+                    mod_names_logged.append(smod)
+        mod_list_str = " + ".join(mod_names_logged) or "Stream BWAV Sync"
         log(f"   + Merged {os.path.basename(rel)} from [{mod_list_str}] ({len(applied)} track edit(s), {merged_sz:,} B)")
         if conflicts:
             log(f"     Note: overlapping track edit(s): {', '.join(conflicts[:5])}")
@@ -776,6 +804,7 @@ def _collect_needed_romfs_rels(
     extra_mals: List[str] = []
     extra_rsdbs: List[str] = []
     has_elink = False
+    has_bgm_stream_or_bars = False
     for rel in list(needed):
         if rel.startswith("Mals/"):
             has_mals = True
@@ -788,6 +817,8 @@ def _collect_needed_romfs_rels(
                 extra_rsdbs.append(f"RSDB/{parsed_r[0]}.Product.111{parsed_r[2]}")
         elif rel.lower() == "elink2/elink2.product.110.belnk.zs":
             has_elink = True
+        elif rel.endswith(BARS_EXTS) or (rel.startswith("Sound/Resource/Stream/") and rel.lower().endswith(".bwav")):
+            has_bgm_stream_or_bars = True
     if has_mals:
         for en_mal in ("Mals/USen.Product.110.sarc.zs", "Mals/EUen.Product.110.sarc.zs", *extra_mals):
             _add(en_mal)
@@ -795,6 +826,8 @@ def _collect_needed_romfs_rels(
         _add(ex_r)
     if has_elink or char_src:
         _add("ELink2/elink2.Product.110.belnk.zs")
+    if has_bgm_stream_or_bars:
+        _add(BGM_STATIC_BARS_REL)
     if rando_src:
         _add("RSDB/ActorInfo.Product.111.rstbl.byml.zs")
     return needed
@@ -1258,12 +1291,14 @@ def _run_thin_overlay_build(
             log(f"4. Synthesized {synthesized_mals} overlapping/promoted Mals archive(s) ({len(merged_mals_sizes)} tracked in RESTBL)")
             emit_progress(68)
 
-            # 5. Non-destructive 3-way .bars audio merge (zero bars_originals mutation!).
+            # 5. Non-destructive 3-way .bars audio merge + Stream/*.bwav DSP-ADPCM header sync.
             bars_restbl_bumps: Dict[str, Tuple[int, int]] = {}
             merged_bars_rels: List[str] = []
             if opts.auto_merge_bars:
                 bars_owners: Dict[str, List[Tuple[str, str]]] = {}
+                vfs_stream_layers: List[Tuple[str, str]] = []
                 if char_src and os.path.isdir(os.path.join(char_src, "romfs")):
+                    vfs_stream_layers.append((char_name, char_src))
                     for rel in cfg._walk_romfs_rel(char_src):
                         if rel.endswith(BARS_EXTS):
                             bars_owners.setdefault(rel, []).append((char_name, os.path.join(char_src, "romfs", *rel.split("/"))))
@@ -1272,28 +1307,54 @@ def _run_thin_overlay_build(
                         if rel.endswith(BARS_EXTS):
                             bars_owners.setdefault(rel, []).append(("Randomizer Seed", os.path.join(rando_src, "romfs", *rel.split("/"))))
                 for mod in active_mods:
+                    vfs_stream_layers.append((mod.name, mod.source_path))
                     for rel in mod.rel_files:
                         if rel.endswith(BARS_EXTS):
                             src_b = cfg.resolve_mod_file_path(mod, rel)
                             if os.path.isfile(src_b):
                                 bars_owners.setdefault(rel, []).append((mod.name, src_b))
+                if rando_src and os.path.isdir(os.path.join(rando_src, "romfs")):
+                    vfs_stream_layers.append(("Randomizer Seed", rando_src))
+
+                stream_bwavs = collect_stream_bwav_headers(vfs_stream_layers)
+                if stream_bwavs:
+                    bars_owners.setdefault(BGM_STATIC_BARS_REL, [])
 
                 for rel, sources in sorted(bars_owners.items()):
-                    if len(sources) < 2:
+                    rel_stream_bwavs = stream_bwavs if rel == BGM_STATIC_BARS_REL else None
+                    if len(sources) < 2 and not rel_stream_bwavs:
                         continue
                     rel_parts = rel.split("/")
                     van_p = os.path.join(cfg.romfs_dir, *rel_parts)
                     if not os.path.isfile(van_p):
-                        continue
+                        if len(sources) == 1 and rel_stream_bwavs and os.path.isfile(sources[0][1]):
+                            van_p = sources[0][1]
+                        else:
+                            continue
                     out_p = os.path.join(stage_dir, "romfs", *rel_parts)
                     os.makedirs(os.path.dirname(out_p), exist_ok=True)
-                    merged_sz, van_sz, applied, _bconf = merge_bars_files(van_p, sources, out_p, codecs)
+                    merged_sz, van_sz, applied, _bconf = merge_bars_files(
+                        van_p,
+                        sources,
+                        out_p,
+                        codecs,
+                        stream_bwavs=rel_stream_bwavs,
+                    )
+                    if len(sources) < 2 and not applied:
+                        if os.path.isfile(out_p):
+                            os.remove(out_p)
+                        continue
                     merged_bars_rels.append(rel)
                     canon_key = rel[:-3] if rel.endswith(".zs") else rel
                     bars_restbl_bumps[canon_key] = (merged_sz, van_sz)
+                    logged_owners = [n for n, _ in sources]
+                    if rel_stream_bwavs:
+                        for smod, _, _ in rel_stream_bwavs.values():
+                            if smod not in logged_owners:
+                                logged_owners.append(smod)
                     log(
                         f"   + Non-destructively merged {os.path.basename(rel)} from "
-                        f"[{' + '.join(n for n, _ in sources)}] ({len(applied)} track edit(s))"
+                        f"[{' + '.join(logged_owners) or 'Stream BWAV Sync'}] ({len(applied)} track edit(s))"
                     )
             emit_progress(80)
 

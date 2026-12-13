@@ -1066,6 +1066,139 @@ class BridgeAndPartyHealthTests(unittest.TestCase):
                 self.assertAlmostEqual(sc, 0.75, places=5)
             self.assertIsNone(xlink.leaf_scales(ruto_raw, ft.ADULT_EFFECTS, ("Condition_Frozen_End",))[0][1])
 
+    def test_stream_bwav_dsp_adpcm_header_sync_into_bgm_static_bars(self):
+        import shutil
+        import struct
+        import zlib
+
+        nup_path = os.environ.get("OOT_NUP")
+        if not nup_path or not os.path.isfile(nup_path):
+            self.skipTest("OOT_NUP not set")
+        from oot_rando.formats.inspect_nup import Nup
+        from oot_rando.game.world_maps import effective_members
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td).resolve()
+            romfs_base = td_p / "base_romfs"
+            (romfs_base / "Pack").mkdir(parents=True)
+            (romfs_base / "Sound" / "Resource").mkdir(parents=True)
+            (romfs_base / "System" / "Resource").mkdir(parents=True)
+
+            nup = Nup(nup_path)
+            try:
+                members = effective_members(nup)
+                (romfs_base / "Pack" / "ZsDic.pack.zs").write_bytes(nup.read(members["Pack/ZsDic.pack.zs"]))
+                (romfs_base / "Sound" / "Resource" / "BGM_Static.bars.zs").write_bytes(
+                    nup.read(members["Sound/Resource/BGM_Static.bars.zs"])
+                )
+                (romfs_base / "System" / "Resource" / "ResourceSizeTable.Product.111.Nin_Ounce_NVN2.rsizetable.zs").write_bytes(
+                    nup.read(members["System/Resource/ResourceSizeTable.Product.111.Nin_Ounce_NVN2.rsizetable.zs"])
+                )
+                van_fire_stream = nup.read(members["Sound/Resource/Stream/BGM_FireTemple_Voice01.bwav"])
+            finally:
+                nup.stream.close()
+
+            codecs = formats.CodecBundle(str(romfs_base))
+            van_bars_raw, van_bars_cctx = formats.read_bars_raw(
+                str(romfs_base / "Sound" / "Resource" / "BGM_Static.bars.zs"), codecs
+            )
+            van_arc = formats.parse_bars(van_bars_raw)
+            fire_crc = zlib.crc32(b"BGM_FireTemple_Voice01") & 0xFFFFFFFF
+            tot_crc = zlib.crc32(b"BGM_TimeTemple_Normal") & 0xFFFFFFFF
+            if tot_crc not in van_arc.entries:
+                tot_crc = next(c for c, e in van_arc.entries.items() if c != fire_crc and e.asset and len(e.asset) >= 0xA8)
+            self.assertIn(fire_crc, van_arc.entries)
+            self.assertIn(tot_crc, van_arc.entries)
+
+            # 1. Vanilla stream -> BARS asset transformation is 100% bit-exact with vanilla BGM_Static.bars.zs
+            van_fire_asset = van_arc.entries[fire_crc].asset
+            self.assertIsNotNone(van_fire_asset)
+            self.assertEqual(formats.sync_bwav_header_for_bars(van_fire_asset, van_fire_stream), van_fire_asset)
+
+            # 2. Construct a custom Fire_Temple_Chant stream-only mod (custom DSP-ADPCM coefs + sample count, NO .bars)
+            custom_stream = bytearray(van_fire_stream[:0x400])
+            custom_coefs_ch0 = tuple(0x1100 + i for i in range(16))
+            struct.pack_into("<I", custom_stream, 0x10 + 0x08, 3_456_789)
+            struct.pack_into("<16h", custom_stream, 0x10 + 0x10, *custom_coefs_ch0)
+            fire_mod = td_p / "other_mods" / "Fire_Temple_Chant"
+            (fire_mod / "romfs" / "Sound" / "Resource" / "Stream").mkdir(parents=True)
+            (fire_mod / "romfs" / "Sound" / "Resource" / "Stream" / "BGM_FireTemple_Voice01.bwav").write_bytes(
+                bytes(custom_stream)
+            )
+
+            # Construct a Temple_Of_Time_Chants mod shipping BGM_Static.bars.zs with modified ToT entry + stale Fire entry
+            tot_arc_entries = dict(van_arc.entries)
+            tot_asset_mod = bytearray(tot_arc_entries[tot_crc].asset)
+            struct.pack_into("<I", tot_asset_mod, 0x10 + 0x08, 2_222_222)
+            tot_arc_entries[tot_crc] = formats.BarsEntry(
+                crc=tot_crc, amta=tot_arc_entries[tot_crc].amta, asset=bytes(tot_asset_mod)
+            )
+            tot_mod = td_p / "other_mods" / "Temple_Of_Time_Chants"
+            (tot_mod / "romfs" / "Sound" / "Resource").mkdir(parents=True)
+            formats.write_maybe_zstd(
+                str(tot_mod / "romfs" / "Sound" / "Resource" / "BGM_Static.bars.zs"),
+                formats.build_bars(formats.BarsArchive(version=van_arc.version, bom=van_arc.bom, entries=tot_arc_entries)),
+                van_bars_cctx,
+                codecs,
+            )
+
+            v4_profile = td_p / "profiles" / "default"
+            (v4_profile / "mods").mkdir(parents=True)
+            (v4_profile / "profile.json").write_text('{"v": 1, "mods": []}\n', encoding="utf-8")
+
+            with mock.patch.object(config, "read_randomizer_state", return_value={}):
+                cfg = config.AppConfig(settings_path=str(td_p / "settings.json"))
+            cfg.romfs_dir = str(romfs_base)
+            cfg.workspace_dir = str(td_p / "ws")
+            cfg.character_mods_dir = str(td_p / "char_mods")
+            cfg.library_dir = str(td_p / "other_mods")
+            cfg.other_mods_dir = str(td_p / "other_mods")
+            cfg.live_mods_dir = str(v4_profile / "mods")
+            cfg.sandbox_mode = False
+            shutil.copytree(fire_mod, Path(cfg.staged_mods_dir) / "Fire_Temple_Chant")
+            shutil.copytree(tot_mod, Path(cfg.staged_mods_dir) / "Temple_Of_Time_Chants")
+
+            # Case A: Fire_Temple_Chant enabled ALONE (0 .bars mods!) still synthesizes synced BGM_Static.bars.zs
+            merger.run_build(
+                cfg,
+                merger.BuildOptions(
+                    enabled_standalone_names=["Fire_Temple_Chant"],
+                    thin_overlay=True,
+                ),
+                lambda _m: None,
+            )
+            ov_bars_p = v4_profile / "mods" / "zz_Midna_Compat_Overlay" / "romfs" / "Sound" / "Resource" / "BGM_Static.bars.zs"
+            self.assertTrue(ov_bars_p.is_file(), "Standalone Stream/*.bwav mod must synthesize synced BGM_Static.bars.zs")
+            arc_alone = formats.parse_bars(formats.read_bars_raw(str(ov_bars_p), codecs)[0])
+            self.assertEqual(
+                struct.unpack_from("<16h", arc_alone.entries[fire_crc].asset, 0x10 + 0x10),
+                custom_coefs_ch0,
+            )
+            self.assertEqual(
+                struct.unpack_from("<I", arc_alone.entries[fire_crc].asset, 0x10 + 0x08)[0],
+                3_456_789,
+            )
+
+            # Case B: Fire_Temple_Chant (Stream-only) + Temple_Of_Time_Chants (1 .bars mod) both active
+            merger.run_build(
+                cfg,
+                merger.BuildOptions(
+                    enabled_standalone_names=["Temple_Of_Time_Chants", "Fire_Temple_Chant"],
+                    thin_overlay=True,
+                ),
+                lambda _m: None,
+            )
+            self.assertTrue(ov_bars_p.is_file())
+            arc_both = formats.parse_bars(formats.read_bars_raw(str(ov_bars_p), codecs)[0])
+            self.assertEqual(
+                struct.unpack_from("<16h", arc_both.entries[fire_crc].asset, 0x10 + 0x10),
+                custom_coefs_ch0,
+            )
+            self.assertEqual(
+                struct.unpack_from("<I", arc_both.entries[tot_crc].asset, 0x10 + 0x08)[0],
+                2_222_222,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,7 @@ import zstandard as zstd
 from oot_rando.formats import byml_codec, msbt, xlink
 
 BARS_EXTS = (".bars.zs", ".bars")
+BGM_STATIC_BARS_REL = "Sound/Resource/BGM_Static.bars.zs"
 RSDB_EXTS = (".rstbl.byml.zs", ".rstbl.byml", ".byml.zs", ".byml")
 EFFECT_FILE_INFO_REL = "Effect/EffectFileInfo.Product.110.Nin_Ounce_NVN2.byml.zs"
 
@@ -743,13 +744,108 @@ def analyze_bars_compatibility(
     return (len(conflict_labels) == 0), merged_labels, conflict_labels
 
 
+def sync_bwav_header_for_bars(bars_entry_asset: bytes, stream_bwav: bytes) -> Optional[bytes]:
+    """Synthesize a BARS BWAV asset entry matching ``stream_bwav``'s DSP-ADPCM coefficients and loop metadata.
+
+    Switch 2 ``nn::atk`` initializes streamed BGM DSP-ADPCM IIR filter coefficients (``coef[0..15]``),
+    sample counts, and loop points from ``Sound/Resource/BGM_Static.bars.zs`` rather than the streamed
+    ``Sound/Resource/Stream/<Track>.bwav`` file itself. Non-prefetch streamed tracks store only the
+    unpadded ``0x10 + n_channels * 0x4C`` BWAV header in ``BGM_Static.bars.zs`` with ``is_prefetch=0``,
+    ``prefetch_samples=0``, and ``current_data_offset`` aligned to ``0x40``.
+    """
+    if not bars_entry_asset or len(bars_entry_asset) < 0x10 or bars_entry_asset[:4] != b"BWAV":
+        return None
+    if not stream_bwav or len(stream_bwav) < 0x10 or stream_bwav[:4] != b"BWAV":
+        return None
+    _magic, bom, _ver, _crc, orig_prefetch, _orig_nch = struct.unpack_from("<4sHHIHH", bars_entry_asset, 0)
+    _smagic, s_bom, _sver, _scrc, _spf, s_nch = struct.unpack_from("<4sHHIHH", stream_bwav, 0)
+    if bom != 0xFEFF or s_bom != 0xFEFF or s_nch == 0:
+        return None
+    raw_hdr_len = 0x10 + s_nch * 0x4C
+    if len(stream_bwav) < raw_hdr_len:
+        return None
+    aligned_data_off = (raw_hdr_len + 0x3F) & ~0x3F
+    synth = bytearray(stream_bwav[:raw_hdr_len])
+
+    can_prefetch = orig_prefetch == 1
+    ch_slices: List[bytes] = []
+    if can_prefetch:
+        for ch in range(s_nch):
+            coff = 0x10 + ch * 0x4C
+            s_codec = struct.unpack_from("<H", stream_bwav, coff)[0]
+            non_pf_off = struct.unpack_from("<I", stream_bwav, coff + 0x30)[0]
+            if s_codec != 1 or non_pf_off + 0x2000 > len(stream_bwav):
+                can_prefetch = False
+                break
+            ch_slices.append(stream_bwav[non_pf_off : non_pf_off + 0x2000])
+
+    if can_prefetch:
+        struct.pack_into("<H", synth, 0x0C, 1)
+        if len(synth) < aligned_data_off:
+            synth.extend(b"\x00" * (aligned_data_off - len(synth)))
+        for ch in range(s_nch):
+            coff = 0x10 + ch * 0x4C
+            total_samples = struct.unpack_from("<I", synth, coff + 0x08)[0]
+            cur_off = aligned_data_off + ch * 0x2000
+            struct.pack_into("<I", synth, coff + 0x0C, min(total_samples, 14336))
+            struct.pack_into("<I", synth, coff + 0x34, cur_off)
+            synth.extend(ch_slices[ch])
+        return bytes(synth)
+
+    struct.pack_into("<H", synth, 0x0C, 0)
+    for ch in range(s_nch):
+        coff = 0x10 + ch * 0x4C
+        struct.pack_into("<I", synth, coff + 0x0C, 0)
+        struct.pack_into("<I", synth, coff + 0x34, aligned_data_off)
+    if (
+        len(bars_entry_asset) == aligned_data_off
+        and bars_entry_asset[raw_hdr_len:] == b"\x00" * (aligned_data_off - raw_hdr_len)
+    ):
+        synth.extend(b"\x00" * (aligned_data_off - raw_hdr_len))
+    return bytes(synth)
+
+
+def collect_stream_bwav_headers(
+    layer_roots: Sequence[Tuple[str, str]],
+) -> Dict[int, Tuple[str, str, bytes]]:
+    """Collect active ``Sound/Resource/Stream/<Track>.bwav`` winners in VFS layer order keyed by CRC32."""
+    winners: Dict[int, Tuple[str, str, bytes]] = {}
+    for mod_name, root_dir in layer_roots:
+        if not root_dir or not os.path.isdir(root_dir):
+            continue
+        stream_dir = os.path.join(root_dir, "romfs", "Sound", "Resource", "Stream")
+        if not os.path.isdir(stream_dir):
+            alt_dir = os.path.join(root_dir, "Sound", "Resource", "Stream")
+            stream_dir = alt_dir if os.path.isdir(alt_dir) else ""
+        if not stream_dir:
+            continue
+        for fn in sorted(os.listdir(stream_dir)):
+            if not fn.lower().endswith(".bwav"):
+                continue
+            full_p = os.path.join(stream_dir, fn)
+            if not os.path.isfile(full_p):
+                continue
+            track_stem = fn[:-5]
+            crc = zlib.crc32(track_stem.encode("utf-8")) & 0xFFFFFFFF
+            try:
+                with open(full_p, "rb") as bf:
+                    raw_bwav = bf.read(0x20000)
+            except OSError:
+                continue
+            if len(raw_bwav) >= 0x10 and raw_bwav[:4] == b"BWAV":
+                winners[crc] = (mod_name, track_stem, raw_bwav)
+    return winners
+
+
 def merge_bars_files(
     base_p: str,
     mod_sources: List[Tuple[str, str]],
     out_p: str,
     codecs: CodecBundle,
+    *,
+    stream_bwavs: Optional[Mapping[int, Tuple[str, str, bytes]]] = None,
 ) -> Tuple[int, int, List[str], List[str]]:
-    """3-way merge multiple mods' BARS files against vanilla ``base_p``.
+    """3-way merge multiple mods' BARS files against vanilla ``base_p`` and sync streamed ``.bwav`` headers.
 
     Returns ``(merged_size, vanilla_size, applied_tracks, overwritten_conflicts)``.
     """
@@ -774,6 +870,21 @@ def merge_bars_files(
             touched_by[crc] = (mod_name, ent)
             merged_entries[crc] = ent
             applied_tracks.append(f"{tname} [{mod_name}]")
+
+    if stream_bwavs:
+        for crc, (s_mod_name, track_stem, bwav_bytes) in sorted(stream_bwavs.items()):
+            cur_ent = merged_entries.get(crc)
+            if cur_ent is None or cur_ent.asset is None:
+                continue
+            synced_asset = sync_bwav_header_for_bars(cur_ent.asset, bwav_bytes)
+            if synced_asset is None or synced_asset == cur_ent.asset:
+                continue
+            if crc in touched_by and touched_by[crc][0] != s_mod_name:
+                conflicts.append(f"{track_stem}: {s_mod_name} stream->BARS synced over {touched_by[crc][0]}")
+            new_ent = BarsEntry(crc=crc, amta=cur_ent.amta, asset=synced_asset)
+            touched_by[crc] = (s_mod_name, new_ent)
+            merged_entries[crc] = new_ent
+            applied_tracks.append(f"{track_stem} [{s_mod_name} stream->BARS]")
 
     merged_raw = build_bars(BarsArchive(version=van_arc.version, bom=van_arc.bom, entries=merged_entries))
     write_maybe_zstd(out_p, merged_raw, cctx, codecs)

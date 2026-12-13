@@ -1672,7 +1672,7 @@ class Application(PartiesPage):
                 k: vals[k] for k in overrides if k != 'multi_piece_forging' and k in vals
             }
         vals.update(overrides)
-        self.apply_full(vals, enable=True)
+        self.apply_full(vals)
 
     def apply_forging_integrated(self):
         vals = self.full_values()
@@ -1682,7 +1682,7 @@ class Application(PartiesPage):
                 vals.update(self._pre_standalone_shuffles)
             if not vals.get('shuffle_chests', True):
                 vals['shuffle_chests'] = True
-        self.apply_full(vals, enable=True)
+        self.apply_full(vals)
 
     def update_forging_view(self):
         if not hasattr(self, 'forging_medi_list') or getattr(self, '_forging_syncing', False):

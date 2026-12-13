@@ -178,8 +178,72 @@ def visibility_ai(raw, flag, filename, materials, templates, *, suppress_tree_dr
     for prop in inverse['Properties'].get('Bool', []):
         if prop['Name'] == 'OutputOnlyOnEnter':
             prop['Default Value'] = False
+    collected_sig, uncollected_sig = query, inverse
+    if suppress_tree_drop and templates.get('logic_bool') and templates.get('logic_or'):
+        # Skulltula bonk trees (Gimmick_SwayingTree_Skulltula_Gold_00_8dca) receive
+        # IsEmitSkulltulaGoldEffect = (!Logic_Alive && !Dead) directly from C++
+        # ActorLogicEnemySkulltulaGold (backed by persistent Bool64bitKey bool64[gs_hash]).
+        # Disjoining IsGoldSkullDead_<hash> with !IsEmitSkulltulaGoldEffect hides the gold
+        # banner as soon as the Skulltula drops from the tree and self-heals if Pure Vanilla
+        # ever resets IsGoldSkullDead.* Bool flags while bool64[gs_hash] remains True.
+        emit_gs = add(templates['logic_bool'], 'gs_tree_emit_effect')
+        emit_gs['Flags'] = ['Is Query']
+        emit_gs['Parameters'] = {
+            'Inputs': {'String': [ainb_default('PlugName', 'IsEmitSkulltulaGoldEffect')]},
+            'Outputs': {'Bool': [{'Name': 'Bool', 'Is Output': True}]},
+        }
+        for prop in (emit_gs.get('Properties') or {}).get('Bool', []):
+            if prop['Name'] in ('OutputOnlyOnEnter', 'UseTryFunction'):
+                prop['Default Value'] = False
+        not_emit = add(templates['invert'], 'gs_tree_not_emit')
+        not_emit['Flags'] = ['Is Query']
+        not_emit['Queries'] = [emit_gs['Node Index']]
+        not_emit['Parameters'] = {
+            'Inputs': {'Bool': [{'Name': 'Bool', 'Default Value': False,
+                                 'Node Index': emit_gs['Node Index'], 'Output Index': 0, 'Flags': []}]},
+            'Outputs': {'Bool': [{'Name': 'Bool', 'Is Output': True}]},
+        }
+        not_emit['Plugs'] = {'Generic': [{'Node Index': emit_gs['Node Index'], 'Name': 'Bool'}]}
+        for prop in (not_emit.get('Properties') or {}).get('Bool', []):
+            if prop['Name'] == 'OutputOnlyOnEnter':
+                prop['Default Value'] = False
+        collected_sig = add(templates['logic_or'], 'gs_tree_collected')
+        collected_sig['Flags'] = ['Is Query']
+        collected_sig['Queries'] = [query['Node Index'], not_emit['Node Index']]
+        for prop in (collected_sig.get('Properties') or {}).get('Bool', []):
+            if prop['Name'] == 'OutputOnlyOnEnter':
+                prop['Default Value'] = False
+        collected_sig['Parameters'] = {
+            'Inputs': {
+                'Bool': [
+                    {'Name': 'ValueA', 'Default Value': False,
+                     'Node Index': query['Node Index'], 'Output Index': 0, 'Flags': []},
+                    {'Name': 'ValueB', 'Default Value': False,
+                     'Node Index': not_emit['Node Index'], 'Output Index': 0, 'Flags': []},
+                ],
+            },
+            'Outputs': {'Bool': [{'Name': 'Result', 'Is Output': True}]},
+        }
+        collected_sig['Plugs'] = {
+            'Generic': [
+                {'Node Index': query['Node Index'], 'Name': 'ValueA'},
+                {'Node Index': not_emit['Node Index'], 'Name': 'ValueB'},
+            ],
+        }
+        uncollected_sig = add(templates['invert'], 'gs_tree_uncollected')
+        uncollected_sig['Flags'] = ['Is Query']
+        uncollected_sig['Queries'] = [collected_sig['Node Index']]
+        uncollected_sig['Parameters'] = {
+            'Inputs': {'Bool': [{'Name': 'Bool', 'Default Value': False,
+                                 'Node Index': collected_sig['Node Index'], 'Output Index': 0, 'Flags': []}]},
+            'Outputs': {'Bool': [{'Name': 'Bool', 'Is Output': True}]},
+        }
+        uncollected_sig['Plugs'] = {'Generic': [{'Node Index': collected_sig['Node Index'], 'Name': 'Bool'}]}
+        for prop in (uncollected_sig.get('Properties') or {}).get('Bool', []):
+            if prop['Name'] == 'OutputOnlyOnEnter':
+                prop['Default Value'] = False
     children = [{'Node Index': old_root, 'Name': ''}]
-    for access, signal in ((0, query), (1, inverse)):
+    for access, signal in ((0, collected_sig), (1, uncollected_sig)):
         for material in materials:
             action = add(templates['visible'], f'{access}/{material}')
             for prop in action['Properties']['Bool']:
@@ -428,6 +492,7 @@ def build_files(records, maps, raw_maps, read_pack, read_raw, tables):
         tree_nodes = ainb.AINB.from_binary(tree_pack['AI/Obj_Tree.root.ainb']).as_dict()['Nodes']
         templates['drop'] = find(tree_nodes, 'OneShotDropDrop')
         templates['dmg_hit'] = find(tree_nodes, 'QueryDamageCalculatorGetDamage')
+        templates['logic_bool'] = find(tree_nodes, 'QueryLogicGetBool')
     hanging_pack = read_pack('Obj_Gerudo_HangingSign_B_01')
     if hanging_pack and 'AI/Obj_Gerudo_HangingSign_A_01.root.ainb' in hanging_pack:
         hs_nodes = ainb.AINB.from_binary(hanging_pack['AI/Obj_Gerudo_HangingSign_A_01.root.ainb']).as_dict()['Nodes']
@@ -719,7 +784,7 @@ def persist_skulltula_dead_flags(gamedata_raw, gs_records):
             if row.get('SaveFileIndex') != 0:
                 newly_saved += 1
             row['SaveFileIndex'] = 0
-            row['ResetTypeValue'] = 24
+            row['ResetTypeValue'] = 8
             changed = True
     if newly_saved and 'MetaData' in document['root']:
         grown = 8 * newly_saved
