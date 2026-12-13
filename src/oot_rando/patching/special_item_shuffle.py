@@ -21,9 +21,13 @@ FLOWS = tuple(PREFIX + stem + '.bfevfl.zs' for stem in STEMS)
 
 def flow_paths(options, members=None):
     """Required flows, with existing update variants; off requires no reads."""
+    start_inv = (options or {}).get('start_inventory_from_pool') or {}
     if options.get('shuffle_master_sword'):
         required = FLOWS
-    elif options.get('shuffle_kokiri_sword') or options.get('starting_age') == 'adult':
+    elif (options.get('shuffle_kokiri_sword')
+          or options.get('starting_age') == 'adult'
+          or 'Kokiri Sword' in start_inv
+          or 'Master Sword' in start_inv):
         required = (FLOWS[2],)
     else:
         return ()

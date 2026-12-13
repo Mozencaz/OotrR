@@ -19,7 +19,7 @@ from oot_rando.paths import app_dir
 from oot_rando.pc_port import longshot_layout_root
 from oot_rando.randomizer.artifact import read_artifact, is_randomizer_seed
 from oot_rando.randomizer.mods_folder import validate_mod_directory
-from oot_rando.randomizer.save_patch import GameRunning, running_game
+from oot_rando.system import GameRunning, running_game
 from oot_rando.randomizer.mods_folder import conflicting_mods
 from oot_rando.randomizer.mods_folder import qol_seed_warning
 

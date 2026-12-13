@@ -34,7 +34,7 @@ LAYERS = [
     ('randomizer.full_randomizer',),
     ('archipelago.bridge', 'archipelago.apworld_build', 'archipelago'),
     ('randomizer', 'party_health'),
-    ('tracker', 'archipelago.client', 'archipelago.receive', 'archipelago.reload_test', 'updater', 'parties'),
+    ('tracker', 'archipelago.client', 'archipelago.receive', 'updater', 'parties'),
     ('gui', '__main__'),
 ]
 

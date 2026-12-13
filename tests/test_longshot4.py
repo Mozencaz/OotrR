@@ -39,12 +39,12 @@ class Longshot4Tests(unittest.TestCase):
             profiles = Path(tmp, 'Longshot', 'data', 'profiles')
             (profiles / 'default').mkdir(parents=True)
             (profiles / 'speedrun').mkdir()
-            with patch.dict(os.environ, {'LOCALAPPDATA': tmp}):
+            with patch.dict(os.environ, {'LOCALAPPDATA': tmp, 'XDG_DATA_HOME': str(Path(tmp, 'xdg'))}):
                 self.assertEqual(longshot4_save_roots(), [profiles / 'default' / 'saves',
                                                           profiles / 'speedrun' / 'saves'])
                 self.assertIn(profiles / 'default' / 'saves', save_roots())
                 self.assertIn(profiles / 'default' / 'saves', auto_tracker.default_port_save_roots())
-            with patch.dict(os.environ, {'LOCALAPPDATA': str(Path(tmp, 'missing'))}):
+            with patch.dict(os.environ, {'LOCALAPPDATA': str(Path(tmp, 'missing')), 'XDG_DATA_HOME': str(Path(tmp, 'xdg'))}):
                 self.assertEqual(longshot4_save_roots(), [])
 
     def test_selected_profile_never_follows_the_other_profiles_saves(self):
@@ -55,7 +55,8 @@ class Longshot4Tests(unittest.TestCase):
             (chosen / 'profile.json').write_text('{"v":1}', encoding='utf-8')
             own = write_save(chosen / 'saves' / 'save' / 'player', stamp=1_000_000)
             newer = write_save(other / 'saves' / 'save' / 'player', stamp=2_000_000)
-            with patch.dict(os.environ, {'LOCALAPPDATA': tmp}):
+            with patch.dict(os.environ, {'LOCALAPPDATA': tmp, 'APPDATA': str(Path(tmp) / 'Roaming'),
+                                         'XDG_DATA_HOME': str(Path(tmp, 'xdg'))}):
                 self.assertEqual(save_roots(mods=chosen / 'mods'), [chosen / 'saves'])
                 self.assertEqual(newest_save(mods=chosen / 'mods'), own)
                 self.assertEqual(newest_save(), newer)
@@ -70,7 +71,8 @@ class Longshot4Tests(unittest.TestCase):
                              'slot_01', stamp=2_000_000)
             game = Path(tmp, 'Games', 'Longshot')
             game.mkdir(parents=True)
-            with patch.dict(os.environ, {'LOCALAPPDATA': str(local), 'APPDATA': str(roaming)}):
+            with patch.dict(os.environ, {'LOCALAPPDATA': str(local), 'APPDATA': str(roaming),
+                                         'XDG_DATA_HOME': str(Path(tmp, 'xdg'))}):
                 found = find_save_slots(game)
                 self.assertIn(old, found)
                 self.assertIn(new, found)

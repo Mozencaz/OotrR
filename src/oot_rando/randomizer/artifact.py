@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 
-from oot_rando.patching.randomize_kokiri import BUILD, RESTBL, TITLE
+from oot_rando.patching.randomize_kokiri import BUILD, TITLE
 from oot_rando.randomizer.randomizer_core import Settings, settings_identity
 from oot_rando.versions import is_newer
 from oot_rando.versions import version_key
@@ -40,29 +40,7 @@ ACCEPTED_GENERATORS = (
 QOL_FOLDER = 'OoT_QoL'
 
 
-# In-game reload test (archipelago/reload_test.py): what to restore, beside the seed's manifest.
-RELOAD_TEST_STATE = 'reload_test.json'
-
-
 QOL_KIND = 'qol'
-
-
-def seed_original(seed, name, data):
-    """The seed's own bytes of resource ``name`` while the test is installed (else ``data``).
-
-    Only the very table the test installed (its SHA-256 is in the state file) stands for
-    the backup: any other change of the seed's RESTBL is still reported as a modification.
-    """
-    state_path, backup = Path(seed) / RELOAD_TEST_STATE, Path(seed) / (RELOAD_TEST_STATE + '.restbl')
-    if name != RESTBL or not state_path.is_file() or not backup.is_file():
-        return data
-    try:
-        installed = json.loads(state_path.read_text(encoding='utf-8')).get('restbl_sha256')
-    except (OSError, ValueError, AttributeError):
-        return data
-    if installed and hashlib.sha256(data).hexdigest() == installed:
-        return backup.read_bytes()
-    return data
 
 
 def read_artifact(directory):
@@ -102,8 +80,6 @@ def read_artifact(directory):
         if not path.is_relative_to(directory / 'romfs'):
             raise ValueError('Resource outside the mod.')
         data = path.read_bytes()
-        # In-game reload test (archipelago.reload_test): the seed's own table is kept beside it.
-        data = seed_original(directory, name, data)
         if len(data) != info['size'] or hashlib.sha256(data).hexdigest() != info['sha256']:
             raise ValueError('Modified or incomplete resource: ' + name)
     checks = json.loads((directory / 'checks.json').read_text(encoding='utf-8'))
@@ -124,36 +100,25 @@ def read_artifact(directory):
     return manifest, checks
 
 
-def regeneration_settings(manifest, current_version=None):
-    """Settings to generate an accepted seed again with this version of the application, or None.
-
-    ``manifest`` must come from :func:`read_artifact`, which refuses the seeds this version no
-    longer supports. Offered when the seed was made by an older version of the application
-    (``app_version`` of its manifest; seeds made before 0.7.3 do not record it): a seed made
-    by this version, or by a newer one, needs no regeneration. The settings (seed name, full
-    options, categories, Archipelago patch...) are read back unchanged, so the regenerated
-    seed keeps its name and settings."""
+def seed_is_outdated(manifest, current_version=None):
+    """True when a seed manifest was built by an older app or generator version."""
+    from oot_rando import __version__ as app_version
+    from oot_rando.randomizer.randomizer_core import GENERATOR_VERSION
     if current_version is None:
-        from oot_rando import __version__ as current_version
-    if not isinstance(manifest, dict):
-        return None
+        current_version = app_version
+    if not isinstance(manifest, dict) or manifest.get('kind') == QOL_KIND or not manifest.get('seed_id'):
+        return False
     made_by = manifest.get('app_version')
-    if made_by is not None and (version_key(str(made_by)) is None or not is_newer(current_version, str(made_by))):
-        return None
-    try:
-        return Settings.from_dict(manifest['settings']).validate_supported()
-    except (KeyError, TypeError, ValueError):
-        return None
-
-
-def installed_regeneration(directory, current_version=None):
-    """Settings to regenerate the seed installed in ``directory``, or None when it is up to
-    date, missing, or no longer accepted by this version (see :func:`regeneration_settings`)."""
-    try:
-        manifest, _ = read_artifact(directory)
-    except (OSError, KeyError, TypeError, ValueError):
-        return None
-    return regeneration_settings(manifest, current_version)
+    if made_by is not None:
+        made_str = str(made_by)
+        if version_key(made_str) is None:
+            return False
+        if is_newer(made_str, current_version):
+            return False
+        if is_newer(current_version, made_str):
+            return True
+    gen_ver = manifest.get('generator_version')
+    return gen_ver is not None and str(gen_ver) != str(GENERATOR_VERSION)
 
 
 def is_randomizer_seed(directory):
