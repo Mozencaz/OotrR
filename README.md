@@ -157,12 +157,8 @@ Code: [qol_patches.py](src/oot_rando/patching/qol_patches.py).
 | **Ocarina found before the Deku Tree** (full randomizer) | `ActionGuide/ActionGuide` first runs `OpenActionGuideSceenForOcarina` when the Fairy Ocarina is in the pouch (guide shown once) | to test |
 | **Owl advice removed** (full randomizer) | tutorial flags are set at the opening; the first field conversation keeps its quest work; Death Mountain and Lake Hylia keep a single ride choice. The Dream World introduction unlocks the service silently | statically verified; to test in game |
 | **Skip child Hyrule Castle** (full randomizer, `skip_child_zelda`) | the opening replays the native quest requests the castle makes (`Goto_HyruleCastle` complete, `DoorOfTime` at Impa's send-off, `Get_StoneOfFire` at Kakariko) and sets Talon's wake-up flags; Zelda's Letter and Lullaby are shuffled elsewhere (the lullaby anywhere a song can be given); the castle's shuffled checks hold green rupees (Great Fairy apart); castle requests of earlier steps are skipped once the quest is complete ([child_castle_skip.py](src/oot_rando/patching/child_castle_skip.py)) | statically verified; to test in game |
-| **Turbo A** | holding A during a dialogue repeats A (keyboard key bound to A in `hookshot_options.ini`) | optional; remembered between app starts |
 
-Other NPC conversations are not skippable (an earlier attempt crashed the game); turbo
-A speeds up their text instead. The owl patch bypasses specific advice triggers and keeps
-transport cleanup and Dream World functionality. Presentation flows that write data or change map
-(`Dm_Kokiri_0045`, `Dm_LakeHrl_0003/0005`, `Dm_LonLon_0010`) are left alone. Each
+The owl patch bypasses specific advice triggers and keeps transport cleanup and Dream World functionality. Presentation flows that write data or change map (`Dm_Kokiri_0045`, `Dm_LakeHrl_0003/0005`, `Dm_LonLon_0010`) are left alone. Each
 patch is read back and compared semantically; `python -m oot_rando verify` reapplies
 the quality-of-life patches on the original flows.
 
@@ -286,7 +282,7 @@ src/oot_rando/
   logic/           rule engine (rules.py), remake world (world/), options, audit
   patching/        map, event and quality-of-life patches, souls, repeatable sources
   randomizer/      generation (core), planner (full_randomizer), verification, spoiler
-  tracker/         automatic tracking, saves, live memory, overlay, turbo A
+  tracker/         automatic tracking, saves, live memory, overlay
   archipelago/     apworld build, Archipelago bridge, multiworld patches, client
   gui/             Tk interface
 tests/             unit tests and verifiers

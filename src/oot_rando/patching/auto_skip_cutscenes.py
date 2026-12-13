@@ -42,6 +42,7 @@ from oot_rando.patching.qol_patches import (
     GERUDO_VALLEY_HORSE_JUMPS,
     LINK_HOUSE_EXIT,
     SKIP_FADE_IN_PARAMS,
+    guard_banc_changes,
 )
 
 FLOW_PREFIX = 'Event/EventFlow/'
@@ -482,6 +483,7 @@ def patch_flow(
     neutralized_dialogues = 0
     resolved_choices: list[str] = []
     fast_forwarded = 0
+    banc_guards: list[str] = []
 
     # ------------------------------------------------------------------ Pass A: TimelineEvent bypass
     tl_events = []
@@ -617,6 +619,19 @@ def patch_flow(
                 if pdata.get('IsWaitEnd') is True:
                     pdata['IsWaitEnd'] = False
                     changed_ev = True
+            elif act == 'EventEventFadeIn' and actor_name == 'UISystemActor':
+                # ``Length=1`` with ``IsNoPlayAnime=False, IsWaitEnd=False`` runs a ~30-frame async
+                # close animation on ``EventFade_00`` (``Screen[31]``). When intermediate camera/pose
+                # waits are fast-forwarded (e.g. ``Dm_Awake_{Forest,Fire,Water,Shadow,Spirit}_Get``,
+                # ``Dm_SageRoom_0005``, ``Dm_InsideGanonCastle_0090``), a downstream ``EventEventFadeOut``
+                # fires 0-2 frames later on the same ``UISystemActor`` / ``EventFade_00``. Closing
+                # ``EventFade_00`` directly and synchronously prevents any fade-in/fade-out collision.
+                if pdata.get('IsNoPlayAnime') is False:
+                    pdata['IsNoPlayAnime'] = True
+                    changed_ev = True
+                if pdata.get('IsWaitEnd') is False:
+                    pdata['IsWaitEnd'] = True
+                    changed_ev = True
             elif act == 'EventMoveCameraAnimationInstructionsForFlowchart':
                 if pdata.get('IsWaitEnd') is True:
                     pdata['IsWaitEnd'] = False
@@ -675,6 +690,9 @@ def patch_flow(
     if params_by_event(parse_flow(result)) != expected:
         raise ValueError(f'Auto-skip cutscene patch altered unexpected parameters in {name}.')
 
+    # Pass C: shared ``LoadingFade_00`` close/auto-unload barrier before ``EventReserveBancChange``.
+    result, banc_guards = guard_banc_changes(result)
+
     report: dict = {}
     if bypassed_timelines:
         report['timelines'] = bypassed_timelines
@@ -688,6 +706,8 @@ def patch_flow(
         report['choices'] = resolved_choices
     if fast_forwarded:
         report['fast'] = fast_forwarded
+    if banc_guards:
+        report['banc_guards'] = banc_guards
     return result, report
 
 

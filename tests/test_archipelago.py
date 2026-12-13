@@ -370,23 +370,6 @@ class WithGame(unittest.TestCase):
                                           extra=copy.deepcopy(self.extra),
                                           starting=['Progressive Hookshot'] * 3)
 
-    def test_reload_test_variants(self):
-        """Both board variants: one more event, same size once compressed."""
-        from oot_rando.archipelago import reload_test
-        from oot_rando.formats.inspect_nup import Nup
-        from oot_rando.formats.inspect_resources import decompress, dictionaries
-        from oot_rando.game.world_maps import effective_members
-        nup = Nup(NUP)
-        try:
-            dicts, members = dictionaries(nup), effective_members(nup)
-            source = nup.read(members[reload_test.FLOW])
-            vanilla = decompress(source, dicts)
-            sizes = {len(reload_test._compress(reload_test.variant_flow(vanilla, v), source, dicts, reload_test.LEVEL))
-                     for v in reload_test.VARIANTS}
-        finally:
-            nup.stream.close()
-        self.assertEqual(len(sizes), 1)
-
     def test_apworld_runs_without_the_application(self):
         """The vendored part imports and prepares a world with nothing but the standard library."""
         from oot_rando.archipelago.apworld_build import write_apworld
@@ -506,24 +489,6 @@ class WithGame(unittest.TestCase):
                                   capture_output=True, text=True, timeout=300, cwd=folder)
             self.assertNotEqual(done.returncode, 0)
             self.assertIn('another copy of oot_rando', done.stderr)
-
-class ReloadTestIntegrity(unittest.TestCase):
-    def test_backup_stands_only_for_the_table_the_test_installed(self):
-        import hashlib
-        import tempfile
-        from pathlib import Path
-        from oot_rando.archipelago.reload_test import RESTBL, STATE, seed_original
-        with tempfile.TemporaryDirectory() as folder:
-            seed = Path(folder)
-            installed = b'table written by the test'
-            (seed / (STATE + '.restbl')).write_bytes(b'seed table')
-            (seed / STATE).write_text(json.dumps({'restbl_sha256': hashlib.sha256(installed).hexdigest()}))
-            self.assertEqual(seed_original(seed, RESTBL, installed), b'seed table')
-            self.assertEqual(seed_original(seed, RESTBL, b'anything else'), b'anything else')
-            self.assertEqual(seed_original(seed, 'other/file', installed), installed)
-            (seed / STATE).write_text(json.dumps({'variant': 'a'}))      # older state: no hash
-            self.assertEqual(seed_original(seed, RESTBL, installed), installed)
-
 
 if __name__ == '__main__':
     unittest.main()

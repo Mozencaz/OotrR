@@ -210,7 +210,11 @@ def enabled_sources(options):
         result['adult_trade'] = 'all'
     if options.get('adult_trade', 'vanilla') == 'shuffle':
         result['adult_trades'] = 'all'     # every trader's hand-over (extra_sources.TRADE_EVENTS)
-    if rando_options.biggoron_sword_shuffled(options):
+    start_inv = options.get('start_inventory_from_pool') or {}
+    if int(start_inv.get('Gerudo Membership Card', 0) or 0) > 0:
+        result['gerudo_card'] = 'all'
+    if (rando_options.biggoron_sword_shuffled(options)
+            or int(start_inv.get('Biggoron Sword', 0) or 0) > 0):
         result['biggoron'] = 'all'
     return result
 
@@ -911,7 +915,13 @@ def prepare(data, options, groups, enemies, seed_key, open_forest=True, progress
     pool.extend(trade_items[1:] if anju_shuffled else [])
     pool = balance_pool(pool, len(shuffled), removable, fill=SYNTHETIC_FILLER)
     from oot_rando.catalog.songs import SONG_ACTOR_ITEMS
-    never_extra = (set(ring_keys.values()) | set(souls['items'])
+    locked_start_singles = {
+        item_name
+        for item_name, opt_name, forced_val in rando_options.SINGLE_ITEM_SHUFFLE_LOCKS
+        if int(options['start_inventory_from_pool'].get(item_name, 0) or 0) > 0
+        and options.get(opt_name) == forced_val
+    }
+    never_extra = (set(ring_keys.values()) | set(souls['items']) | locked_start_singles
                    | {i for i in pool if is_key(i)} | {'Gold Skulltula Token', 'Ocarina'})
     if options.get('shuffle_song_items', 'song') != 'everywhere':
         never_extra |= set(SONG_ACTOR_ITEMS.values())

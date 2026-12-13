@@ -1223,6 +1223,16 @@ def verify(nup_path, seed_dir):
                         raise ValueError('Unexpected auto-skip cutscene flow: ' + path)
                     if auto_rep is not None:
                         report['auto_skip_flows'] = report.get('auto_skip_flows', 0) + 1
+            if manifest['settings'].get('skip_locked_cutscenes'):
+                from oot_rando.patching.qol_patches import MANUAL_SKIP_BANC_GUARD_FLOWS, guard_banc_changes
+                fname_manual = path[len('Event/EventFlow/'):-len('.bfevfl.zs')] if (
+                    path.startswith('Event/EventFlow/') and path.endswith('.bfevfl.zs')
+                ) else ''
+                if fname_manual in MANUAL_SKIP_BANC_GUARD_FLOWS:
+                    original, guarded = guard_banc_changes(original)
+                    expected_guarded = (skips.get('manual_banc_guards') or {}).get(fname_manual, [])
+                    if guarded != expected_guarded:
+                        raise ValueError('Unexpected manual-skip BancChange LoadingFade guard: ' + path)
             if path in trial_flows:
                 original = ganon_trials.add_entries(original, trial_flows[path])
             if path in chest_flows:

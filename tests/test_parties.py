@@ -12,7 +12,7 @@ from oot_rando.parties import PartyLibrary, validate_save_root
 from oot_rando.randomizer.randomizer_core import Settings, settings_identity, GENERATOR_VERSION, ADAPTER_VERSION
 from oot_rando.patching.randomize_kokiri import TITLE, BUILD
 from oot_rando.tracker.manual_tracker import ManualTracker
-from oot_rando.randomizer.save_patch import GameRunning
+from oot_rando.system import GameRunning
 
 
 def artifact(root, name):
@@ -396,6 +396,17 @@ class PartyTests(unittest.TestCase):
         save.write_bytes(fixture(boolean=1))
         adopted = self.create('Right', installed, capture=True)
         self.assertEqual(self.library.active_id, adopted['id'])
+
+    def test_system_running_game_detects_emulators_and_ignores_unrelated(self):
+        from oot_rando.system import running_game
+
+        for exe in ('eden.exe', 'ryuchii.exe'):
+            self.assertEqual(running_game(['explorer.exe', f'C:/Emulators/{exe}']), exe)
+            party = self.create(name='Emu_' + exe)
+            with patch.object(parties, 'running_game', return_value=exe):
+                with self.assertRaises(GameRunning):
+                    self.library.activate(party['id'])
+        self.assertIsNone(running_game(['explorer.exe', r'C:\Windows\notepad.exe', 'bash']))
 
 
 if __name__ == '__main__':

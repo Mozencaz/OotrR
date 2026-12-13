@@ -17,7 +17,6 @@ EXPECTED = {
     'prudent_default': 'a280da56243598d2469066cba429ca2a95b01e61a30e25257be7ba28d3191787',
     'no_chests': 'bbd0ec1f72cc2708fb351baef03e79c6be9b6e1d09805bf8a553584bfbbe9cff',
     'skips': '0275deda9945d927524541c6168306b8cdba519f9b600ae149966f679fc6bbea',
-    'legacy_skip_intro': '2ef2d6c2eddc8f97631e186127694c7e3c33f8d7c583615093d22ca54aed69dd',
     'full_ap_defaults': '346b8f667c7c1e349b69f45cbe6845fb10b7d76a78ccae24b9480eb7d548b22c',
     'full_everything': '6d6840c237598af4897bed9c2099de27367bac53ef8b7e502afc818edc1093ea',
     'full_prudent': '7faca842fd9332bdfd610a416d137ec8057c7a70e5158f15f779c40b960672d4',
@@ -30,7 +29,6 @@ def cases():
         'no_chests': Settings('identity', randomize_chests=False),
         'skips': Settings('identity', skip_locked_cutscenes=True, skip_chest_cutscenes=True,
                           skulltulas_always_present=True),
-        'legacy_skip_intro': Settings.from_dict({'seed': 'identity', 'skip_intro': True}),
     }
     for preset in ('ap_defaults', 'everything', 'prudent'):
         found['full_' + preset] = Settings('identity', randomize_chests=False, full=rando_options.preset(preset))
@@ -58,6 +56,23 @@ class SeedIdentityTest(unittest.TestCase):
                 settings.validate()
                 self.assertEqual(settings.to_dict(), before)
 
+    def test_removed_legacy_skip_keys_rejected_and_seed_is_outdated_flags_stale(self):
+        from oot_rando import __version__ as app_version
+        from oot_rando.randomizer.artifact import seed_is_outdated
+        from oot_rando.randomizer.randomizer_core import GENERATOR_VERSION
+
+        for removed_key in ('skip_intro', 'skip_saria_dialogue', 'skip_npc_dialogues'):
+            with self.subTest(removed_key=removed_key), self.assertRaises(ValueError):
+                Settings.from_dict({'seed': 'legacy-rejected', removed_key: True})
+
+        base_manifest = {
+            'seed_id': 'a' * 64,
+            'app_version': app_version,
+            'generator_version': GENERATOR_VERSION,
+        }
+        self.assertFalse(seed_is_outdated(base_manifest))
+        self.assertTrue(seed_is_outdated(dict(base_manifest, generator_version='0.10.0')))
+        self.assertTrue(seed_is_outdated(dict(base_manifest, app_version='0.7.0')))
 
 if __name__ == '__main__':
     unittest.main()

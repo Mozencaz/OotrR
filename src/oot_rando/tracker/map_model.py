@@ -40,8 +40,33 @@ INSPECTABLE_CATEGORIES = {'full_shop'}
 INSPECTABLE_CHECKS = {'Kak Windmill Freestanding PoH', 'Graveyard Freestanding PoH'}
 INSPECTABLE = INSPECTABLE_CATEGORIES | INSPECTABLE_CHECKS
 SHOP_CATEGORIES = ('full_shop',)
-SHOP_ITEM = re.compile(r'\s+Item\s+\d+$', re.I)           # "KF Shop Item 7" -> the shop "KF Shop"
+SHOP_SHELF_SLOTS = (
+    'Left Side Top Left',
+    'Left Side Top Right',
+    'Left Side Bottom Left',
+    'Left Side Bottom Right',
+    'Right Side Top Left',
+    'Right Side Top Right',
+    'Right Side Bottom Left',
+    'Right Side Bottom Right',
+)
+SHOP_ITEM = re.compile(
+    r'\s+(?:Item\s+\d+|(?:Left|Right)\s+Side\s+(?:Top|Bottom)\s+(?:Left|Right))$',
+    re.I,
+)           # "KF Shop Left Side Top Left" / "KF Shop Item 7" -> the shop "KF Shop"
 SHOP_NUMBER = re.compile(r'Item\s+(\d+)$', re.I)
+_SHOP_SLOT_ORDER = {slot.casefold(): idx for idx, slot in enumerate(SHOP_SHELF_SLOTS)}
+
+
+def _shop_member_sort_key(check_name):
+    clean = AGE_SUFFIX.sub('', check_name)
+    lower = clean.casefold()
+    for suffix, idx in _SHOP_SLOT_ORDER.items():
+        if lower.endswith(' ' + suffix):
+            return (0, idx, clean)
+    if m := SHOP_NUMBER.search(clean):
+        return (1, int(m.group(1)), clean)
+    return (2, 0, clean)
 
 FLOOR_SLACK = 12.0          # metres: see assign_floors
 GROUP_RADIUS = 1.5          # metres: checks this close share one marker (a shop's shelf…)
@@ -220,7 +245,7 @@ def markers(rows, states, map_name, notes=None, show_filler=False, inspectable=I
             if c.category in SHOP_CATEGORIES:
                 shops[SHOP_ITEM.sub('', AGE_SUFFIX.sub('', c.name))].append(c)
     for shop, members in sorted(shops.items()):
-        members.sort(key=lambda c: int(m.group(1)) if (m := SHOP_NUMBER.search(AGE_SUFFIX.sub('', c.name))) else 0)
+        members.sort(key=lambda c: _shop_member_sort_key(c.name))
         gathered.append(Marker(map_name, sum(c.x for c in members) / len(members),
                                sum(c.z for c in members) / len(members), members, name=shown_name(shop)))
     grouped = {id(c) for members in shops.values() for c in members}

@@ -347,8 +347,6 @@ class PartiesPage:
     def pause_party_services(self):
         self.party_job_paused = True
         self.stop_archipelago()
-        if self.turbo:
-            self.turbo.stop()
         # Stale in-flight results are discarded by poll using tracker identity.
         self.tracker = None
 
@@ -399,7 +397,6 @@ class PartiesPage:
         self.ap_address.set(party.get('ap_address') or 'archipelago.gg:38281')
         self.slot.set('party-' + party['id'])
         self.use_artifact(self.party_seed_dir(party))
-        self.start_turbo()
         self.render_parties()
         self.update_home()
         self.notify('Active party: ' + party['name'] + '. You can start the game.')
@@ -514,7 +511,6 @@ class PartiesPage:
         self.party_name.set(name)
         address = self.ap_address.get()
         outgoing_address = address if self.party_context else None
-        previous = dict(self.artifact_manifest) if continuing else None
         manual = self.tracker.manual.path if continuing and self.tracker else None
         self.pause_party_services()
         def job(progress):
@@ -535,8 +531,6 @@ class PartiesPage:
             return self.party_library.activate(party['id'], outgoing_address)
         def done(party):
             self.party_generated(party, continued=bool(continuing))
-            if continuing:
-                self.offer_save_migration(self.artifact_manifest, previous)
         self.run_job(job, done)
 
     def generate_plain(self, nup, mods, settings):
@@ -553,7 +547,6 @@ class PartiesPage:
             return installed, installed
         def done(result):
             directory, installed = result
-            previous = self.artifact_manifest
             self.use_artifact(directory)
             warning = qol_seed_warning(Path(installed).parent)
             open_tracker = ('Open the tracker', lambda: self.show_page('tracker'))
@@ -561,7 +554,6 @@ class PartiesPage:
                 self.show_notice('warn', 'Seed installed in ' + str(installed), warning, [open_tracker])
             else:
                 self.notify('Seed installed in ' + str(installed) + '. Start a new game with it.', open_tracker)
-            self.offer_save_migration(self.artifact_manifest, previous)
         self.run_job(job, done)
 
     def party_generated(self, party, continued=False):

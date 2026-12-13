@@ -349,9 +349,10 @@ class AutoSkipCutscenesNupTest(unittest.TestCase):
             close_ev = events['RandoSkipCloseDialog_3']
             self.assertEqual(close_ev.data.actor.v.identifier.name, 'GameSystemActor')
             self.assertEqual(close_ev.data.actor_action.v.v, 'EventCloseMessageDialog')
-            fade_ev = events['RandoSkipFadeIn_4']
+            fade_ev = next(e for e in chart.events if e.name.startswith('RandoSkipFadeIn_'))
             self.assertEqual(fade_ev.data.actor.v.identifier.name, 'UISystemActor')
             self.assertEqual(fade_ev.data.actor_action.v.v, 'EventEventFadeIn')
+            self.assertEqual(fade_ev.data.params.data, qol_patches.SKIP_FADE_IN_PARAMS)
             # Every EventTalk inside Dm_Kokiri_0060 has IsNotOpenIfSkipedMostRecent=True
             if fname == 'Dm_Kokiri_0060':
                 talks = [
@@ -439,6 +440,99 @@ class AutoSkipCutscenesNupTest(unittest.TestCase):
             self.assertEqual(castle_ev['Event30'].data.params.data['StepName'], 'Complete')
             self.assertEqual(castle_ev['Event32'].data.params.data['ChallengeName'], 'DoorOfTime')
             self.assertEqual(castle_ev['Event32'].data.params.data['StepName'], 'Step01')
+
+    def test_sage_medallion_and_banc_change_cutscene_skips_serialize_fades_and_guard_loading_fade(self):
+        # Regression test for post-boss SageRoom freeze (e.g. Morpha -> SageOfWater_SageRoom):
+        # 1. All 5 Dm_Awake_{Forest,Fire,Water,Shadow,Spirit}_Get(.110) flows plus Dm_SageRoom_0005
+        #    and Dm_InsideGanonCastle_0090 serialize UISystemActor.EventEventFadeIn with
+        #    IsNoPlayAnime=True, IsWaitEnd=True so EventFade_00 never has an active 30-frame fade-in
+        #    colliding with the downstream EventEventFadeOut.
+        for base in (
+            'Dm_Awake_Forest_Get',
+            'Dm_Awake_Fire_Get',
+            'Dm_Awake_Water_Get',
+            'Dm_Awake_Shadow_Get',
+            'Dm_Awake_Spirit_Get',
+            'Dm_SageRoom_0005',
+            'Dm_InsideGanonCastle_0090',
+        ):
+            variants = [base]
+            if f'Event/EventFlow/{base}.110.bfevfl.zs' in self.members:
+                variants.append(f'{base}.110')
+            for fname in variants:
+                patched, rep = auto_skip_cutscenes.patch_flow(fname, self._raw_flow(fname), self.tl_ids, self.mixed)
+                self.assertIsNotNone(rep, fname)
+                chart = parse_flow(patched).flowchart
+                fade_ins = [
+                    ev for ev in chart.events
+                    if getattr(getattr(ev.data, 'actor_action', None), 'v', None) is not None
+                    and ev.data.actor_action.v.v == 'EventEventFadeIn'
+                ]
+                self.assertGreaterEqual(len(fade_ins), 1, fname)
+                for fev in fade_ins:
+                    self.assertIs(fev.data.params.data.get('IsNoPlayAnime'), True, f'{fname}::{fev.name}')
+                    self.assertIs(fev.data.params.data.get('IsWaitEnd'), True, f'{fname}::{fev.name}')
+
+        # 2. Every EventReserveBancChange in auto-skipped escape/arrival/temple flows is guarded by
+        #    UISystemActor.EventWaitCloseLoadingFade(IsWaitEnd=True) -> EventWait(Frames=2, IsWaitEnd=True)
+        #    so ReserveBancChange never races an incoming LoadingFade_00 close-and-auto-unload lifecycle.
+        for fname, expected_reserves in (
+            ('Dm_SY_BancChange_EscapeDungeon', ('Event212', 'Event24', 'Event35', 'Event72', 'Event110', 'Event142')),
+            ('DoorOfTime', ('Event96', 'Event97', 'Event144')),
+            ('Dm_SY_BancChangeArrive', ('Event329', 'Event379')),
+            ('Defeat_Ganon', ('Event42', 'Event176')),
+            ('Goto_HyruleCastle', ('Event42',)),
+        ):
+            patched, rep = auto_skip_cutscenes.patch_flow(fname, self._raw_flow(fname), self.tl_ids, self.mixed)
+            self.assertIsNotNone(rep, fname)
+            for rev_name in expected_reserves:
+                self.assertIn(rev_name, rep.get('banc_guards', ()), f'{fname}::{rev_name}')
+            chart = parse_flow(patched).flowchart
+            events = {e.name: e for e in chart.events}
+            for rev_name in expected_reserves:
+                wc = events[f'RandoWaitCloseLoading_{rev_name}']
+                st = events[f'RandoLoadingUnloadSettle_{rev_name}']
+                self.assertEqual(wc.data.actor.v.identifier.name, 'UISystemActor')
+                self.assertEqual(wc.data.actor_action.v.v, 'EventWaitCloseLoadingFade')
+                self.assertEqual(dict(wc.data.params.data), {'IsWaitEnd': True})
+                self.assertEqual(wc.data.nxt.v.name, st.name)
+                self.assertEqual(st.data.actor.v.identifier.name, 'EventSystemActor')
+                self.assertEqual(st.data.actor_action.v.v, 'EventWait')
+                self.assertEqual(dict(st.data.params.data), {'Frames': 2, 'IsWaitEnd': True})
+                self.assertEqual(st.data.nxt.v.name, rev_name)
+                # All incoming edges to rev_name now go exclusively through st
+                incoming_owners = [owner.name for owner, _, _ in links_to(chart, events[rev_name])]
+                self.assertEqual(incoming_owners, [st.name], f'{fname}::{rev_name}')
+
+        # 3. Scan all 914 patched/unpatched EventFlows under auto_skip_files: zero non-blocking
+        #    EventEventFadeIn(IsWaitEnd=False) events may reach a downstream EventEventFadeOut.
+        flow_paths = [p for p in self.members if p.startswith('Event/EventFlow/') and p.endswith('.bfevfl.zs')]
+        raw_map = {p: decompress(self.nup.read(self.members[p]), self.d) for p in flow_paths}
+        patched_map, _ = auto_skip_cutscenes.auto_skip_files(lambda p: raw_map[p], flow_paths, self.ev_raw)
+        merged = dict(raw_map, **patched_map)
+        hazards = []
+        for p, fbytes in merged.items():
+            chart = parse_flow(fbytes).flowchart
+            if chart is None:
+                continue
+            for ev in chart.events:
+                act = getattr(getattr(ev.data, 'actor_action', None), 'v', None)
+                if act is None or act.v != 'EventEventFadeIn' or ev.data.params is None:
+                    continue
+                if ev.data.params.data.get('IsWaitEnd') is not False:
+                    continue
+                seen, stack = set(), list(next_events(ev))
+                while stack:
+                    cur = stack.pop()
+                    if cur is None or cur.name in seen:
+                        continue
+                    seen.add(cur.name)
+                    cact = getattr(getattr(cur.data, 'actor_action', None), 'v', None)
+                    if cact is not None and cact.v == 'EventEventFadeOut':
+                        hazards.append(f'{p}::{ev.name}->{cur.name}')
+                        break
+                    stack.extend(next_events(cur))
+        self.assertEqual(hazards, [])
 
 
 if __name__ == '__main__':

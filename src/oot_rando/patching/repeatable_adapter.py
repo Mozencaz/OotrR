@@ -434,6 +434,19 @@ def instrument_shop_ai(raw, flag, filename, shop_event_raw):
     native['Plugs'] = {'Generic': [{'Node Index': sold_out, 'Name': 'Input', 'Unknown 1': 0, 'Unknown 2': 0}],
                        'Child': [{'Node Index': hidden_index, 'Name': 'True'},
                                  {'Node Index': sequence_index, 'Name': 'False'}]}
+    # Non-blocking shop toasts (Dm_SY_ShopGet) skip Rotate_GetDemo (1920073732), while
+    # DisplayShop always sends EventTriggerShopItemGetDemoEnd (message 1920073733 = 0x72720005)
+    # exclusively to the single purchased shelf item after payment completes.
+    # Never hook 1920073730 (cursor preview/focus!) or 1920073731 (broadcast UnvisibleItemAtShop!).
+    msg_selectors = [n for n in nodes if n['Node Type'] == 'Element_S32Selector'
+                     and any(p.get('Condition') == 1920073733 for p in n.get('Plugs', {}).get('Child', []))]
+    if len(msg_selectors) != 1:
+        raise ValueError('Shop item AI: GetDemoEnd message selector ambiguous or missing.')
+    demo_end_plug = next((p for p in msg_selectors[0]['Plugs']['Child'] if p.get('Condition') == 1920073733), None)
+    if demo_end_plug is None or nodes[demo_end_plug['Node Index']]['Node Type'] != 'Element_Simultaneous':
+        raise ValueError('Shop item AI: GetDemoEnd message branch ambiguous or missing.')
+    demo_end_parent = nodes[demo_end_plug['Node Index']]
+    demo_end_parent['Plugs']['Child'].insert(0, {'Node Index': setter_index, 'Name': ''})
     document['Filename'] = filename
     binary = build(document)
     result = ainb.AINB.from_binary(binary).as_dict()
