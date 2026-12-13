@@ -19,7 +19,7 @@ from oot_rando.patching.master_sword_item import MASTER_SWORD_ACTOR
 from oot_rando.patching.progressive import FlowEditor, link
 
 DM_SY_GET_FLOW = 'Event/EventFlow/Dm_SY_Get.bfevfl.zs'
-DM_SY_GET_VERSION = 6
+DM_SY_GET_VERSION = 7
 DM_SY_GET_WITHOUT_PLAYER_FLOW = 'Event/EventFlow/Dm_SY_Get_WithoutPlayer.bfevfl.zs'
 DM_SY_GET_IN_EVENT_FLOW = 'Event/EventFlow/Dm_SY_GetInEvent.bfevfl.zs'
 DM_SY_SHOP_GET_FLOW = 'Event/EventFlow/Dm_SY_ShopGet.bfevfl.zs'
@@ -311,8 +311,10 @@ def patch_dm_sy_shop_get(raw: bytes, extra_actors=()) -> tuple[bytes, dict]:
             f'{PREFIX}IsShop_{actor}', 'GameDataActor', 'EventQueryIsGameDataString64',
             {'GameDataName': 'Shop_SelectItemName', 'Index': -1, 'Value': actor}, show, dispatch,
         )
+    _set_param(editor, events['Event66'], 'Frames', 2)
     entries['ShopGet_Common'].main_event = make_index(events['Event9'])
-    events['Event9'].data.nxt = make_index(events['Event6'])
+    events['Event9'].data.nxt = make_index(events['Event66'])
+    events['Event66'].data.nxt = make_index(events['Event6'])
     events['Event6'].data.nxt = make_index(events['Event72'])
     events['Event72'].data.nxt = make_index(dispatch)
     _sync_subflows(chart, entries['ShopGet_Common'])

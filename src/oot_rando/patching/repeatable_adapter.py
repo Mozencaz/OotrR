@@ -436,11 +436,17 @@ def instrument_shop_ai(raw, flag, filename, shop_event_raw, also_set=()):
                        'Child': [{'Node Index': hidden_index, 'Name': 'True'},
                                  {'Node Index': sequence_index, 'Name': 'False'}]}
     # Non-blocking shop toasts (Dm_SY_ShopGet) hide the shelf via EventTriggerUnvisibleItemAtShop
-    # (message 1920073731) without running Rotate_GetDemo: mark the check bought there too.
+    # (message 1920073731) without running Rotate_GetDemo, and DisplayShop always ends completed
+    # purchases with EventTriggerShopItemGetDemoEnd (message 1920073730): mark the check bought on both.
     msg_selectors = [n for n in nodes if n['Node Type'] == 'Element_S32Selector'
                      and any(p.get('Condition') == 1920073731 for p in n.get('Plugs', {}).get('Child', []))]
     if len(msg_selectors) != 1:
         raise ValueError('Shop item AI: UnvisibleItemAtShop message branch ambiguous or missing.')
+    demo_end_plug = next((p for p in msg_selectors[0]['Plugs']['Child'] if p.get('Condition') == 1920073730), None)
+    if demo_end_plug is None or nodes[demo_end_plug['Node Index']]['Node Type'] != 'Element_Simultaneous':
+        raise ValueError('Shop item AI: GetDemoEnd message branch ambiguous or missing.')
+    demo_end_parent = nodes[demo_end_plug['Node Index']]
+    demo_end_parent['Plugs']['Child'].insert(0, {'Node Index': setter_index, 'Name': ''})
     unvis_plug = next(p for p in msg_selectors[0]['Plugs']['Child'] if p.get('Condition') == 1920073731)
     unvis_target = unvis_plug['Node Index']
     unvis_sim_index = len(nodes)
@@ -454,7 +460,7 @@ def instrument_shop_ai(raw, flag, filename, shop_event_raw, also_set=()):
     for extra in also_set:
         extra_idx = len(nodes)
         nodes.append(_flag_setter(extra_idx, extra, stable_guid(flag + '/also/' + extra)))
-        for parent in (*parents, unvis_sim):
+        for parent in (*parents, demo_end_parent, unvis_sim):
             parent['Plugs']['Child'].append({'Node Index': extra_idx, 'Name': ''})
     document['Filename'] = filename
     binary = build(document)
@@ -862,8 +868,12 @@ def build_repeatable_packs(records, read_pack, read_raw, tables, progress=None, 
         )
         # A minor reward's check is collected when it drops while the pouch can take it
         # (its short pick-up runs no get event); a key reward's (or toast-mode minor's)
-        # once its get event put it in the pouch.
-        files[event_member] = instrument_pickup_event(event, record['flag'], event_name, record['canonical'], also,
+        # once its get event runs. Never gate non-minor rewards on IsEnablePushToPouch:
+        # duplicate equipment drops (e.g. a second Deku/Hylian Shield) carry
+        # IsPlayGetEventPouchMax=True so Dm_SY_Get consumes the pickup actor even when
+        # StockNum == 1, and must still set Rando.Check.* so the source banner clears.
+        pouch_guard = record['canonical'] if (minor and record.get('keep_when_full', True)) else None
+        files[event_member] = instrument_pickup_event(event, record['flag'], event_name, pouch_guard, also,
                                                       skip_if_collected=not minor)
         # Once the check is collected, a respawned source drops what it drops in the
         # game: the pickup hands over to the source's own drop.

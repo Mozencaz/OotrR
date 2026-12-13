@@ -375,10 +375,12 @@ class LocalGraphTests(unittest.TestCase):
                                                      for p in n['Plugs'].get('Child', []))]
         steps = {(nodes[p['Node Index']]['Name'], as_command(nodes[p['Node Index']]))
                  for parent in parents for p in parent['Plugs']['Child']}
-        self.assertEqual(len(parents), 3)   # bought with a get demo, put in the pouch, or hidden on toast shop get
+        self.assertEqual(len(parents), 4)   # get demo, put in pouch, unvisible shop toast, or get demo end
         self.assertIn(('ExecuteASPlay', 'Rotate_GetDemo'), steps)
         self.assertIn(('ExecuteShopItemPutInPouch', None), steps)
         self.assertIn(('OneShotGameModelControllerSetVisible', None), steps)
+        demo_end = nodes[next(p['Node Index'] for p in msg_selector['Plugs']['Child'] if p.get('Condition') == 1920073730)]
+        self.assertEqual(demo_end['Plugs']['Child'][0]['Node Index'], setter['Node Index'])
         readers = [i for i, n in nodes.items() if _refers(n.get('Parameters'), query['Node Index'])]
         self.assertEqual(len(readers), 2)   # model visibility and sold out message
         self.assertEqual([i for i, n in nodes.items() if i != sold_out and _refers(n.get('Parameters'), sold_out)],
@@ -445,7 +447,7 @@ class LocalGraphTests(unittest.TestCase):
         from oot_rando.formats.inspect_resources import dictionaries
         from oot_rando.game.item_forms import DROP_TEMPLATE, pack_path, resolve_components
         from oot_rando.game.world_maps import effective_members
-        from oot_rando.patching.repeatable_adapter import build_repeatable_packs
+        from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK, build_repeatable_packs
         from oot_rando.patching.soul_adapter import RSDB_FILES
         nup = Nup(os.environ['OOT_NUP'])
         try:
@@ -485,6 +487,8 @@ class LocalGraphTests(unittest.TestCase):
             native_physics = read_resource(nut_pack, nut['PhysicsRef'])
             native_controller = read_resource(nut_pack, native_physics['ControllerSetPath'])
             native_shapes = {shape['Name']: shape['FilePath'] for shape in native_controller['ShapeNamePathAry']}
+            baseline_pouch_queries = sum(1 for n in _nodes(sarc(read_raw(EVENT_PACK))[EVENT_MEMBER])
+                                         if n['Name'] == 'QueryPouchMgrIsEnablePushToPouch')
         finally:
             nup.stream.close()
         for record in records:
@@ -543,6 +547,11 @@ class LocalGraphTests(unittest.TestCase):
                 event_guards = _flag_nodes(files[f'AI/{record["event_filename"]}.ainb'],
                                            'QueryGetNonStructGameDataBool', record['flag'])
                 self.assertEqual(len(event_guards), 0 if minor else 1)
+                event_pouch_guards = [n for n in _nodes(files[f'AI/{record["event_filename"]}.ainb'])
+                                      if n['Name'] == 'QueryPouchMgrIsEnablePushToPouch']
+                # Non-minor pickups have IsPlayGetEventPouchMax=True and are always destroyed by Dm_SY_Get:
+                # only minor rewards with keep_when_full retain the native-only 1 IsEnablePushToPouch node + 1 added guard.
+                self.assertEqual(len(event_pouch_guards), baseline_pouch_queries + (1 if minor else 0))
                 # Once collected: the source's vanilla drop, where it is known.
                 names = [n['Name'] for n in _nodes(files[f'AI/{actor}.root.ainb'])]
                 if record['variants']:

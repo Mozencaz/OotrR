@@ -275,8 +275,16 @@ class ToastPickupsTests(unittest.TestCase):
             actions = _actions_of(walked)
             self.assertFalse(any(a == 'Player_Event' for a, _, _ in actions))
             self.assertFalse(any(a == 'EventCamera' for a, _, _ in actions))
-            self.assertFalse(any(act == 'EventWait' for _, act, _ in actions))
+            # Event66 (2-frame settle wait right after EventTriggerUnvisibleItemAtShop) MUST
+            # remain so Shop_RandoOnce_*.root.ainb processes message 1920073731 and sets
+            # Rando.Check.* before DisplayShop's Event354 sends EventTriggerVisibleItemAtShop.
+            waits = [(ev.name, dict(ev.data.params.data)) for ev in walked
+                     if isinstance(ev.data, ActionEvent) and ev.data.actor_action.v.v == 'EventWait']
+            self.assertEqual(waits, [('Event66', {'Frames': 2, 'IsWaitEnd': True})])
             self.assertFalse(any(act == 'EventTriggerShopItemGetDemoStart' for _, act, _ in actions))
+        events_by_name = {ev.name: ev for ev in chart.events}
+        self.assertEqual(events_by_name['Event9'].data.nxt.v.name, 'Event66')
+        self.assertEqual(events_by_name['Event66'].data.nxt.v.name, 'Event6')
 
         walked_shop = _full_walk(chart, 'ShopGet')
         actions = _actions_of(walked_shop)
