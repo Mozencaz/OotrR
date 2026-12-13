@@ -147,6 +147,41 @@ def output_invariants(nup, members, seed_dir, d):
             flags += 1
             if murmur3(name) not in known:
                 raise ValueError(f'{path} uses a GameData entry the seed does not declare: {name}')
+    native_bug_sources = manifest.get('skips', {}).get('native_bug_drops', [])
+    if native_bug_sources:
+        from oot_rando.game.item_forms import pack_path, resolve_components
+        maps, packs = {}, {}
+        for record in native_bug_sources:
+            path, index = record['resource'], record['index']
+            actor, reward = record['actor'], record['reward']
+            if path not in maps:
+                maps[path] = Byml(unpack(path, (romfs / path).read_bytes())).root['Actors']
+            obj = maps[path][index]
+            if obj['Gyaml'] != actor or 'Drop__DropActor' in (obj.get('Dynamic') or {}):
+                raise ValueError('The map overrides the native insect table: ' + path)
+            if actor in packs:
+                if reward != packs[actor]:
+                    raise ValueError('Conflicting insect source rewards: ' + actor)
+                continue
+            path = f'Pack/Actor/{actor}.pack.zs'
+            pack = sarc(unpack(path, (romfs / path).read_bytes()))
+            read_ref = lambda ref: Byml(pack[pack_path(ref)]).root
+            params = read_ref(resolve_components(pack, actor, byml_codec)['DropRef'])
+            tables = params['DropTableResourceList']
+            if not tables:
+                raise ValueError('Missing native insect drop tables: ' + actor)
+            for table in tables:
+                subs = [read_ref(ref).get('Items', []) for ref in read_ref(table)['SubTableList']]
+                bug = [i for i in range(len(subs)) if any(
+                    row.get('Type') == 330147228 or row.get('DropActorName') ==
+                    'Work/Actor/Animal_Insect.engine__actor__ActorParam.gyml' for row in subs[i])]
+                dropped = [(i, row) for i in range(len(subs)) for row in subs[i] if
+                           row.get('DropActorName') == f'Work/Actor/{reward}.engine__actor__ActorParam.gyml']
+                if (not bug or len(dropped) != 1 or dropped[0][0] in bug
+                        or dropped[0][1].get('DropCreateCount') != 1
+                        or dropped[0][1].get('DropProbability') != 100):
+                    raise ValueError('Insect and reward do not have independent drop entries: ' + actor)
+            packs[actor] = reward
     return {'grown_resources': grown, 'new_resources': new, 'new_flag_references': flags}
 
 
@@ -309,6 +344,9 @@ def verify(nup_path, seed_dir):
             if not variant['native_once'] and 'fallback_hash' in variant:
                 repeat_first[variant['resource']][variant['index']] = record
                 repeat_fallback[variant['resource']].append((record, variant))
+    native_bug_sources = defaultdict(dict)
+    for record in manifest.get('skips', {}).get('native_bug_drops', []):
+        native_bug_sources[record['resource']][record['index']] = record
     repeat_boards = defaultdict(list)
     for record in tracking.get('repeatables', []):
         for shelf in record.get('shelves', []):
@@ -1428,6 +1466,11 @@ def verify(nup_path, seed_dir):
                 else:
                     a2.setdefault('Dynamic', {})[field] = actor
                 report['rewards'] += 1
+            if index in native_bug_sources.get(path, {}):
+                bug = native_bug_sources[path][index]
+                if a.get('Gyaml') != bug['source'] or a2['Dynamic'].pop('Drop__DropActor') != bug['reward']:
+                    raise ValueError('Native insect source does not match the shuffled reward: ' + path)
+                a2['Gyaml'] = bug['actor']
             sheik_fix = (manifest.get('skips', {}).get('story_fixes') or {}).get('sheik')
             if sheik_fix and path == sheik_fix['map'] and index == sheik_fix['actor'] and 'Presence' not in a2:
                 # Seeds up to 0.6.5: Temple of Time Sheik only after the Forest Temple (fix withdrawn).
@@ -1530,7 +1573,8 @@ def verify(nup_path, seed_dir):
         soul_actors.update(bow_gated_arrows.HELD_ACTORS.values())
     source_actors = ({variant['textured_actor'] for variants in textured_sources.values()
                       for variant in variants.values()}
-                     | {record['actor'] for record in cow_records})
+                     | {record['actor'] for record in cow_records}
+                     | {record['actor'] for records in native_bug_sources.values() for record in records.values()})
     from oot_rando.catalog.traps import SENSOR_ACTOR, sprung_flag
     sensor_actors = {SENSOR_ACTOR} if placed_trap_items else set()
     generated = soul_actors | derived | master_actors | source_actors | sensor_actors

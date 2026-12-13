@@ -683,6 +683,11 @@ def vanilla_drop_files(record, read_pack):
     source = read_pack(vanilla['source'])
     if source is None:
         return {}, None
+    from oot_rando.patching import bug_drops
+    if bug_drops.native_bug_tables(source, vanilla['source'], vanilla.get('drop_actor'),
+                                   vanilla.get('drop_table')) is not None:
+        # The source already drops its insect; do not produce another on re-entry.
+        return {}, None
     ref = resolve_components(source, vanilla['source'], byml_codec).get('DropRef')
     if not isinstance(ref, str) or pack_path(ref) not in source or DROP_BLACKBOARD not in source:
         return {}, None

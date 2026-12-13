@@ -76,7 +76,7 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.45'  # Wild catchable bug drops unlocked by any bottle variant (including filled bottles).
+GENERATOR_VERSION = '0.12.46'  # Shuffled breakables keep their native insect drop.
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 ADULT_MAP = MAP.replace('_Child_', '_Adult_')
 # The amiibo menu: given by Kaepora's first field arrival, now never played
@@ -1280,6 +1280,12 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, saves
         from oot_rando.patching import ammo_refills
         skips['ammo_refills'] = ammo_refills.apply(
             extra_raw, new_files, lambda path: decompress(read(path), d))
+        from oot_rando.patching import bug_drops
+        insect_sources = bug_drops.apply(
+            raw_maps, extra_raw, new_files, lambda path: decompress(read(path), d),
+            full['repeatables'] if full else (), world['placements'])
+        if insect_sources:
+            skips['native_bug_drops'] = insect_sources
         from oot_rando.patching import breakable_drops
         skips['breakable_drops'] = breakable_drops.apply(
             extra_raw, plain_raw, new_files, read, lambda path: decompress(read(path), d))
