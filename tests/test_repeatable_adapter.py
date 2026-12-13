@@ -418,7 +418,7 @@ class LocalGraphTests(unittest.TestCase):
         from oot_rando.formats.inspect_resources import dictionaries
         from oot_rando.game.item_forms import DROP_TEMPLATE, resolve_components
         from oot_rando.game.world_maps import effective_members
-        from oot_rando.patching.repeatable_adapter import build_repeatable_packs
+        from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK, build_repeatable_packs
         from oot_rando.patching.soul_adapter import RSDB_FILES
         nup = Nup(os.environ['OOT_NUP'])
         try:
@@ -450,6 +450,8 @@ class LocalGraphTests(unittest.TestCase):
                             for name in ('Obj_Tree_A_01', 'Obj_Pot_A_01')}
             rupee = resolve_components(read_pack('Obj_Rupee_Green'), 'Obj_Rupee_Green', byml_codec)
             nut = resolve_components(read_pack(DROP_TEMPLATE), DROP_TEMPLATE, byml_codec)
+            baseline_pouch_queries = sum(1 for n in _nodes(sarc(read_raw(EVENT_PACK))[EVENT_MEMBER])
+                                         if n['Name'] == 'QueryPouchMgrIsEnablePushToPouch')
         finally:
             nup.stream.close()
         for record in records:
@@ -487,6 +489,9 @@ class LocalGraphTests(unittest.TestCase):
                 event_guards = _flag_nodes(files[f'AI/{record["event_filename"]}.ainb'],
                                            'QueryGetNonStructGameDataBool', record['flag'])
                 self.assertEqual(len(event_guards), 0 if minor else 1)
+                event_pouch_guards = [n for n in _nodes(files[f'AI/{record["event_filename"]}.ainb'])
+                                      if n['Name'] == 'QueryPouchMgrIsEnablePushToPouch']
+                self.assertEqual(len(event_pouch_guards), baseline_pouch_queries + (1 if minor else 0))
                 # Once collected: the source's vanilla drop, where it is known.
                 names = [n['Name'] for n in _nodes(files[f'AI/{actor}.root.ainb'])]
                 if record['variants']:

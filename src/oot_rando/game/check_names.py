@@ -281,12 +281,15 @@ _LABEL_OVERRIDES = _load_overrides()
 
 def entry_label(entry):
     """The readable name of a positioned check, or None (events, NPC gifts...)."""
+    gid = entry.get('id') if isinstance(entry, dict) else None
+    if gid and gid in _LABEL_OVERRIDES:
+        return _LABEL_OVERRIDES[gid]
     label = next((v['label'] for v in entry.get('variants', ()) if v.get('label')), None)
     if label is None:
         return None
-    # Override keys come from the catalogue "name" field, which includes age suffixes
-    # like " (child)" / " (adult)". Variant labels never have the suffix (tracker_checks
-    # appends it separately). Try bare label first, then with each suffix.
+    # Override keys come from stable check IDs (``gid``) or the catalogue "name" field,
+    # which may include age suffixes like " (child)" / " (adult)". Variant labels never
+    # have the suffix (tracker_checks appends it separately).
     for key in (label, f'{label} (child)', f'{label} (adult)'):
         if key in _LABEL_OVERRIDES:
             return _LABEL_OVERRIDES[key]

@@ -67,7 +67,8 @@ class Overrides(unittest.TestCase):
     """label_overrides.json renames checks; tested with a fake table, not the real one."""
 
     FAKE = {'KF_pot_3': 'Pot Renamed', 'KF_gs_1 (child)': 'GS Renamed',
-            'KF Midos Top Left Chest': 'Chest Renamed'}
+            'KF Midos Top Left Chest': 'Chest Renamed',
+            'KokiriForest#pots#999': 'Stable GID Pot'}
 
     def setUp(self):
         patcher = mock.patch.object(cn, '_LABEL_OVERRIDES', dict(self.FAKE))
@@ -77,6 +78,7 @@ class Overrides(unittest.TestCase):
     def test_entry_label_override(self):
         self.assertEqual(cn.entry_label({'variants': [{'label': 'KF_pot_3'}]}), 'Pot Renamed')
         self.assertEqual(cn.entry_label({'variants': [{'label': 'KF_gs_1'}]}), 'GS Renamed')  # age suffix key
+        self.assertEqual(cn.entry_label({'id': 'KokiriForest#pots#999', 'variants': [{'label': 'KF_pot_3'}]}), 'Stable GID Pot')
         self.assertEqual(cn.entry_label({'variants': [{'label': 'KF_pot_9'}]}), 'KF_pot_9')   # no override
         self.assertIsNone(cn.entry_label({'variants': []}))
 
@@ -85,6 +87,7 @@ class Overrides(unittest.TestCase):
         self.assertEqual(check_name(exact, 'x'), 'Chest Renamed')
         area = {'kind': 'area', 'ap': ['KF Links House Pot'], 'variants': [{'label': 'KF_pot_3'}]}
         self.assertEqual(check_name(area, 'x'), 'Pot Renamed')
+        self.assertEqual(check_name(area, 'KokiriForest#pots#999'), 'Stable GID Pot')
 
     def test_real_file_is_well_formed(self):
         from oot_rando.paths import resource
@@ -94,6 +97,119 @@ class Overrides(unittest.TestCase):
             self.assertIsInstance(key, str)
             self.assertIsInstance(value, str)
             self.assertTrue(value.strip(), key)
+            self.assertNotIn('_', value, f'{key} still has underscore in override {value!r}')
+
+
+@unittest.skipUnless(__import__('os').environ.get('OOT_NUP'), 'set OOT_NUP to a base game .nup')
+class RealWorldNames(unittest.TestCase):
+    """End-to-end check-naming invariants across all 1,500+ randomized checks in the real .nup."""
+
+    def test_all_checks_have_unique_human_names_and_accurate_directions(self):
+        from collections import Counter, defaultdict
+        import os
+        import re
+        from oot_rando.archipelago import bridge
+        from oot_rando.formats.inspect_nup import Nup
+        from oot_rando.formats.inspect_resources import dictionaries
+        from oot_rando.game import extra_sources as es
+        from oot_rando.game.world_maps import effective_members
+        from oot_rando.logic import rando_options
+        from oot_rando.logic.world import World
+        from oot_rando.randomizer import full_randomizer as fr
+
+        nup = Nup(os.environ['OOT_NUP'])
+        try:
+            dic = dictionaries(nup)
+            members = effective_members(nup)
+            _, chests, enemies, extra = es.scan_world(nup, dic, members, lambda _: None)
+        finally:
+            nup.stream.close()
+        world = World()
+
+        opts = dict(rando_options.defaults())
+        for k in (
+            'tokensanity', 'shuffle_freestanding_items', 'shopsanity', 'shuffle_pots', 'shuffle_crates',
+            'shuffle_beehives', 'shuffle_bushes', 'shuffle_rocks', 'shuffle_trees', 'shuffle_signs',
+            'shuffle_npc_gifts', 'shuffle_boss_rewards', 'shuffle_great_fairies', 'shuffle_quest_rewards',
+            'shuffle_scrubs', 'shuffle_cows', 'shuffle_master_sword', 'shuffle_gerudo_card',
+            'shuffle_song_items', 'shuffle_child_trade', 'adult_trade',
+        ):
+            if k not in rando_options.BY_NAME:
+                continue
+            opt = rando_options.BY_NAME[k]
+            raw_vals = getattr(opt, 'values', None) or getattr(opt, 'choices', None)
+            vals = [v[0] if isinstance(v, tuple) else v for v in raw_vals] if raw_vals else None
+            if not vals:
+                opts[k] = True
+            elif 'all' in vals:
+                opts[k] = 'all'
+            elif 'shuffle' in vals:
+                opts[k] = 'shuffle'
+            elif 'regular' in vals:
+                opts[k] = 'regular'
+            elif 'any' in vals:
+                opts[k] = 'any'
+            else:
+                opts[k] = vals[-1]
+
+        prepared = fr.prepare(world, opts, chests, enemies, 'audit', extra=extra)
+        matches = prepared.matches
+        tchecks = fr.tracker_checks(world, matches, set(matches))
+        tmap = {c['id']: c['name'] for c in tchecks}
+
+        # 1. Zero raw snake_case check names
+        raw = [c for c in tchecks if '_' in c['name']]
+        self.assertEqual(raw, [])
+
+        # 2. Zero duplicate tracker names
+        counts = Counter(c['name'] for c in tchecks)
+        dups = {k: v for k, v in counts.items() if v > 1}
+        self.assertEqual(dups, {})
+
+        # 3. Directional & shifted-stem regression guards
+        self.assertEqual(tmap['InsideJabuJabuBelly#3609242017501283521'], 'Jabu B1 Southwest Room Chest')
+        if 'HyruleField#bushes#2570611913323957485' in tmap:
+            self.assertEqual(tmap['HyruleField#bushes#2570611913323957485'], 'HF Cow Grotto Bush 1 (child)')
+        self.assertEqual(tmap['HyruleField#crates#4115284299259285529'], 'HF North River Crate (child)')
+
+        # 4. Zero Child/Adult same-coordinate base-name disagreements
+        by_spot = defaultdict(list)
+        for gid, entry in matches.items():
+            vs = entry.get('variants') or ()
+            if not vs or not vs[0].get('position'):
+                continue
+            ages = {
+                'child' if '_Child_' in v['resource'] else 'adult' if '_Adult_' in v['resource'] else 'both'
+                for v in vs
+            }
+            if len(ages) == 1 and ages != {'both'}:
+                spot = (entry.get('folder'), entry.get('source'), tuple(round(c, 1) for c in vs[0]['position']))
+                by_spot[spot].append((next(iter(ages)), gid))
+        for spot, rows in by_spot.items():
+            if len(rows) == 2 and {a for a, _ in rows} == {'child', 'adult'}:
+                bnames = {re.sub(r'\s*\((?:child|adult)\)$', '', tmap[g]) for _, g in rows}
+                self.assertEqual(len(bnames), 1, f'Child/Adult mismatch at {spot}: {[(g, tmap[g]) for _, g in rows]}')
+
+        # 5. Zero rock Gyaml vs Small/Big/Megaton label mismatches
+        for gid, entry in matches.items():
+            if entry.get('source') == 'rocks' and entry.get('variants'):
+                gy = entry['variants'][0].get('actor', '')
+                nm = tmap[gid]
+                if 'LiftRock' in gy:
+                    self.assertNotIn('Big Rock', nm, (gid, gy, nm))
+                    self.assertNotIn('Megaton Rock', nm, (gid, gy, nm))
+                elif gy == 'Obj_BrokenRock_A_01':
+                    self.assertNotIn('Small Rock', nm, (gid, gy, nm))
+                    self.assertNotIn('Megaton Rock', nm, (gid, gy, nm))
+                elif gy == 'Obj_BrokenRock_A_02':
+                    self.assertNotIn('Small Rock', nm, (gid, gy, nm))
+                    self.assertNotIn('Big Rock', nm, (gid, gy, nm))
+
+        # 6. Zero Archipelago location stable_id collisions
+        ap_names = {bridge.location_name(world, entry, gid) for gid, entry in matches.items()}
+        id_counts = Counter(bridge.stable_id('location', n) for n in ap_names)
+        collisions = {h: c for h, c in id_counts.items() if c > 1}
+        self.assertEqual(collisions, {})
 
 
 if __name__ == '__main__':
