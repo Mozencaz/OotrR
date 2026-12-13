@@ -202,15 +202,73 @@ class NativeSourceTextureTests(unittest.TestCase):
             for sub_member in sub_tables:
                 self.assertEqual(codec.load(pack[sub_member])['root'].get('Items'), [], (actor_name, sub_member))
 
+            # Verify self-healing banner visibility on Skulltula bonk trees:
+            # banner shows ONLY when IsGoldSkullDead_<hash> is False AND IsEmitSkulltulaGoldEffect is True
+            # (surviving Pure Vanilla Bool resets when Bool64bitKey Dead keeps IsEmitSkulltulaGoldEffect False).
+            root_nodes = _ainb.AINB.from_binary(pack[f'AI/{actor_name}.root.ainb']).as_dict()['Nodes']
+            flag_q = next(
+                n for n in root_nodes
+                if n.get('Name') == 'QueryGetNonStructGameDataBool'
+                and n['Parameters']['Inputs']['String'][0]['Default Value'] == rec['flag']
+            )
+            emit_qs = [
+                n for n in root_nodes
+                if n.get('Name') == 'QueryLogicGetBool'
+                and n['Parameters']['Inputs']['String'][0]['Default Value'] == 'IsEmitSkulltulaGoldEffect'
+            ]
+            self.assertGreaterEqual(len(emit_qs), 2, f'{actor_name} missing injected IsEmitSkulltulaGoldEffect query')
+            vis_actions = [n for n in root_nodes if n.get('Name') == 'OneshotModelSetMaterialVisible']
+            self.assertTrue(vis_actions)
+
+            def eval_gs_vis(idx, checked_bool, emit_effect):
+                node = root_nodes[idx]
+                if idx == flag_q['Node Index']:
+                    return checked_bool
+                if node.get('Name') == 'QueryLogicGetBool':
+                    return emit_effect
+                if node.get('Name') == 'QueryInvertBool':
+                    return not eval_gs_vis(node['Parameters']['Inputs']['Bool'][0]['Node Index'], checked_bool, emit_effect)
+                self.assertEqual(node.get('Name'), 'QueryLogicalDisjunction')
+                in_bools = node['Parameters']['Inputs']['Bool']
+                return (
+                    eval_gs_vis(in_bools[0]['Node Index'], checked_bool, emit_effect)
+                    or eval_gs_vis(in_bools[1]['Node Index'], checked_bool, emit_effect)
+                )
+
+            for (checked_bool, emit_effect), expected_collected in (
+                ((False, True), False),   # Uncollected spider still inside tree -> gold Triforce banner visible
+                ((False, False), True),   # Spider dropped or Pure Vanilla wiped Bool while bool64 Dead=True -> hidden
+                ((True, True), True),     # Flag collected -> hidden
+                ((True, False), True),    # Both collected -> hidden
+            ):
+                vis_map = {}
+                for act in vis_actions:
+                    acc = act['Parameters']['Inputs']['Int'][0]['Default Value']
+                    sig_idx = act['Parameters']['Inputs']['Bool'][0]['Node Index']
+                    vis_map.setdefault(acc, set()).add(eval_gs_vis(sig_idx, checked_bool, emit_effect))
+                self.assertEqual(
+                    vis_map,
+                    {0: {expected_collected}, 1: {not expected_collected}},
+                    (actor_name, checked_bool, emit_effect),
+                )
+
+        from oot_rando.patching.repeatable_adapter import murmur3
         gd_path = next(p for p in self.members if p.startswith('GameData/GameDataList.Product.') and p.endswith('.byml.zs'))
         gd_before = self.read(gd_path)
         meta_before = codec.load(gd_before)['root']['MetaData']
         gd_after = textures.persist_skulltula_dead_flags(gd_before, tree_only_recs)
-        meta_after = codec.load(gd_after)['root']['MetaData']
+        gd_after_root = codec.load(gd_after)['root']
+        meta_after = gd_after_root['MetaData']
         self.assertEqual(meta_after['SaveDataSize'][0] - meta_before['SaveDataSize'][0], 40)
         self.assertEqual(meta_after['SaveDataOffsetPos'][0] - meta_before['SaveDataOffsetPos'][0], 40)
         self.assertEqual(meta_after['AllDataSaveSize'], meta_before['AllDataSaveSize'])
         self.assertEqual(meta_after['AllDataSaveOffset'], meta_before['AllDataSaveOffset'])
+        target_hashes = {murmur3(r['flag']) for r in tree_only_recs}
+        matched_rows = [r for r in gd_after_root['Data']['Bool'] if r.get('Hash') in target_hashes]
+        self.assertEqual(len(matched_rows), 5)
+        for row in matched_rows:
+            self.assertEqual(row['SaveFileIndex'], 0)
+            self.assertEqual(row['ResetTypeValue'], 8)
 
         # 3. tokensanity='all': all 7 bonk-tree instances + all 10 Magic Bean soil patches (incl. DMC)
         all_recs = textures.collect_skulltula_source_records(

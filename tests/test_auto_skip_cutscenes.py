@@ -534,6 +534,90 @@ class AutoSkipCutscenesNupTest(unittest.TestCase):
                     stack.extend(next_events(cur))
         self.assertEqual(hazards, [])
 
+    def test_fire_temple_all_nine_goron_rescues_skip_explanation_and_boss_door_pan(self):
+        from evfl.event import ActionEvent, SubFlowEvent
+
+        patched, rep = auto_skip_cutscenes.patch_flow(
+            'Dm_FireTemple_0020', self._raw_flow('Dm_FireTemple_0020'), self.tl_ids, self.mixed
+        )
+        self.assertIsNotNone(rep)
+        self.assertGreater(rep.get('dialogues', 0), 0)
+        self.assertGreater(rep.get('fast', 0), 0)
+
+        chart = parse_flow(patched).flowchart
+        events = {e.name: e for e in chart.events}
+        entry_names = {e.name for e in chart.entry_points}
+        for ep_idx in range(9):
+            self.assertIn(f'EntryPoint{ep_idx}', entry_names)
+
+        # 1. Zero remaining dialogue actions across all 9 Goron rescues
+        for ev in chart.events:
+            if isinstance(ev.data, ActionEvent) and ev.data.actor_action and ev.data.actor_action.v:
+                self.assertNotIn(ev.data.actor_action.v.v, DIALOGUE_ACTIONS, ev.name)
+
+        # 2. Boss-Key-Door camera pans (Event329 C02-03 & Event330 C02-04) neutralized to non-blocking EventWait
+        for cam_ev_name in ('Event329', 'Event330'):
+            cam_ev = events[cam_ev_name]
+            self.assertEqual(cam_ev.data.actor.v.identifier.name, 'EventSystemActor')
+            self.assertEqual(cam_ev.data.actor_action.v.v, 'EventWait')
+            self.assertEqual(dict(cam_ev.data.params.data), {'Frames': 1, 'IsWaitEnd': False})
+
+        # 3. Link's 400-frame DoF hold (Event613) and all DoF actions clamped to RequiredFrame=0, IsWaitEnd=False
+        self.assertEqual(events['Event613'].data.params.data['RequiredFrame'], 0)
+        self.assertIs(events['Event613'].data.params.data['IsWaitEnd'], False)
+        for ev in chart.events:
+            if not isinstance(ev.data, ActionEvent) or not ev.data.actor_action or not ev.data.actor_action.v:
+                continue
+            if ev.data.actor_action.v.v in (
+                'EventSetDoFForFlowchart',
+                'EventSetAdvancedDoFForFlowchart',
+                'EventSetDoFInNaviHintForFlowchart',
+            ):
+                if 'RequiredFrame' in ev.data.params.data:
+                    self.assertEqual(ev.data.params.data['RequiredFrame'], 0, ev.name)
+                if 'IsWaitEnd' in ev.data.params.data:
+                    self.assertIs(ev.data.params.data['IsWaitEnd'], False, ev.name)
+
+        # 4. Link's EvtTalkingL explanation SubFlow calls (Event605..Event610) are non-blocking
+        talking_subflows = [
+            ev for ev in chart.events
+            if isinstance(ev.data, SubFlowEvent)
+            and ev.data.res_flowchart_name == 'NpcCommon'
+            and ev.data.entry_point_name == 'NpcCommon_PlayerEvtTalking_NpcWait'
+        ]
+        self.assertEqual(len(talking_subflows), 6)
+        for sev in talking_subflows:
+            self.assertIs(sev.data.params.data.get('Player_IsWaitEnd'), False, sev.name)
+
+        # 5. Player camera reset, SoundReleaseDucking, NumberOfCoughtGoron, Goron delete flags, and synchronous fade-ins intact
+        self.assertEqual(
+            events['Event380'].data.actor_action.v.v,
+            'EventTriggerSendReserveCameraResetMessageToPlayerCamera',
+        )
+        has_ducking_release = any(
+            isinstance(ev.data, ActionEvent)
+            and ev.data.actor_action and ev.data.actor_action.v
+            and ev.data.actor_action.v.v == 'EventSoundReleaseDucking'
+            for ev in chart.events
+        )
+        self.assertTrue(has_ducking_release)
+        delete_flags = {
+            ev.data.params.data.get('GameDataName')
+            for ev in chart.events
+            if isinstance(ev.data, ActionEvent)
+            and ev.data.actor_action and ev.data.actor_action.v
+            and ev.data.actor_action.v.v == 'EventTriggerSetGameDataBool'
+            and ev.data.params is not None
+            and str(ev.data.params.data.get('GameDataName', '')).endswith('_FireTemple_Delete')
+        }
+        self.assertEqual(len(delete_flags), 9)
+        for ev in chart.events:
+            if (isinstance(ev.data, ActionEvent)
+                    and ev.data.actor_action and ev.data.actor_action.v
+                    and ev.data.actor_action.v.v == 'EventEventFadeIn'):
+                self.assertIs(ev.data.params.data.get('IsNoPlayAnime'), True, ev.name)
+                self.assertIs(ev.data.params.data.get('IsWaitEnd'), True, ev.name)
+
 
 if __name__ == '__main__':
     unittest.main()

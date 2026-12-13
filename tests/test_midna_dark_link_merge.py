@@ -359,7 +359,7 @@ class PlayableDarkLinkMergeTests(unittest.TestCase):
             self.assertGreater(len(mx.user("Player").tree(mx.user("Player").top_call("Condition_Frozen"))), 1)
 
     def test_end_to_end_thin_overlay_and_standalone_pack_merge_dark_link(self):
-        self.assertEqual(MIDNA_MERGE_SCHEMA_VERSION, 3)
+        self.assertGreaterEqual(MIDNA_MERGE_SCHEMA_VERSION, 4)
         for thin_mode in (True, False):
             with self.subTest(thin_mode=thin_mode), tempfile.TemporaryDirectory() as td:
                 romfs = os.path.join(td, "romfs")
