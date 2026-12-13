@@ -189,6 +189,9 @@ WORLD_REQUEST_ACTORS = frozenset((
 
 COSMETIC_FAST_ACTIONS = frozenset((
     'EventDemoProductSupportComment',
+    'EventNaviLookAtObject',
+    'EventNaviMoveAroundToPlayer',
+    'EventNaviMoveAtPos',
     'EventNaviMoveToTargetActor',
     'EventNaviMoveToTargetPos',
     'EventNPCTurnToTarget',
@@ -196,6 +199,8 @@ COSMETIC_FAST_ACTIONS = frozenset((
     'EventPlayerPlayASForFlowchart',
     'EventPlayerTurnAndLook',
     'EventSetAdvancedDoFForFlowchart',
+    'EventSetDoFForFlowchart',
+    'EventSetDoFInNaviHintForFlowchart',
 ))
 
 # One-time map-triggered scenes whose trigger never arms when these saved flags are already set at
@@ -436,7 +441,7 @@ def patch_flow(
     from evfl.actor import Actor
     from evfl.common import ActorIdentifier, StringHolder
     from evfl.container import Container
-    from evfl.event import ActionEvent, Event, SwitchEvent
+    from evfl.event import ActionEvent, Event, SubFlowEvent, SwitchEvent
     from evfl.util import make_index, make_rindex
 
     base_name = name.removesuffix('.110')
@@ -601,9 +606,20 @@ def patch_flow(
     if _allows_fast_forward(base_name, chart):
         fast_region = allowed_dialogue_events if (base_name == 'NaviHint' and allowed_dialogue_events is not None) else None
         for ev in chart.events:
-            if ev.name.startswith('Rando') or not isinstance(ev.data, ActionEvent):
+            if ev.name.startswith('Rando'):
                 continue
             if fast_region is not None and ev.name not in fast_region:
+                continue
+            if isinstance(ev.data, SubFlowEvent):
+                if (ev.data.res_flowchart_name == 'NpcCommon'
+                        and ev.data.entry_point_name == 'NpcCommon_PlayerEvtTalking_NpcWait'
+                        and ev.data.params is not None
+                        and ev.data.params.data.get('Player_IsWaitEnd') is True):
+                    ev.data.params.data['Player_IsWaitEnd'] = False
+                    expected[ev.name] = dict(ev.data.params.data)
+                    fast_forwarded += 1
+                continue
+            if not isinstance(ev.data, ActionEvent):
                 continue
             if ev.data.params is None:
                 continue
@@ -633,7 +649,19 @@ def patch_flow(
                     pdata['IsWaitEnd'] = True
                     changed_ev = True
             elif act == 'EventMoveCameraAnimationInstructionsForFlowchart':
-                if pdata.get('IsWaitEnd') is True:
+                if base_name == 'Dm_FireTemple_0020' and pdata.get('SceneName') in ('C02-03', 'C02-04'):
+                    # Neutralize the Boss-Key-Door camera pan during Link's Darunia explanation across
+                    # all 9 Fire Temple Goron rescues so the camera never snaps away before Event380 reset.
+                    sys_actor = ensure_actor('EventSystemActor')
+                    wait_act = ensure_action(sys_actor, 'EventWait')
+                    wait_params = {'Frames': 1, 'IsWaitEnd': False}
+                    ev.data.actor = make_rindex(sys_actor)
+                    ev.data.actor_action = make_rindex(wait_act)
+                    ev.data.params = Container()
+                    ev.data.params.data = dict(wait_params)
+                    pdata = ev.data.params.data
+                    changed_ev = True
+                elif pdata.get('IsWaitEnd') is True:
                     pdata['IsWaitEnd'] = False
                     changed_ev = True
             elif act == 'EventMoveToTargetPosCamera':
@@ -669,9 +697,10 @@ def patch_flow(
                 else:
                     if pdata.get('ASCommand') == 'DemoGet':
                         continue
-                    if 'DispTime' in pdata and pdata['DispTime'] != 0:
-                        pdata['DispTime'] = _zero_like(pdata['DispTime'])
-                        changed_ev = True
+                    for k in ('DispTime', 'RequiredFrame'):
+                        if k in pdata and pdata[k] != 0:
+                            pdata[k] = _zero_like(pdata[k])
+                            changed_ev = True
                     if pdata.get('IsWaitEnd') is True:
                         pdata['IsWaitEnd'] = False
                         changed_ev = True
