@@ -1096,7 +1096,7 @@ LABEL_RULES = (
     (r'^ZR Big Rock Entrance \d$', 'ZR Front', 'ZR Big Rocks Breakable'),
     (r'^ZD Grotto Rupee \d$', 'ZD Storms Grotto', None),
     (r'^ZF Scarecrow Chest$', 'Zoras Fountain', 'ZF Scarecrow Chest Reach'),
-    (r'^KaK Skullhouse Grotto Hive \d$', 'Kak Redead Grotto', 'Kak Grotto Beehives Breakable'),
+    (r'^Ka[kK] Skullhouse Grotto Hive \d$', 'Kak Redead Grotto', 'Kak Grotto Beehives Breakable'),
     (r'^Colossus Silver Boulder Chest$', 'Desert Colossus', 'Colossus Silver Boulder Chest Reach'),
     (r'^Fortress Grotto Chest$', 'GF Storms Grotto', None),
     (r'^SFM Bomb Grotto Chest$', 'SFM Storms Grotto', 'SFM Storms Grotto Chest'),

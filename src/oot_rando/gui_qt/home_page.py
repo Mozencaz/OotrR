@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from oot_rando import __version__
 from oot_rando.gui_qt.state import QtAppState
 from oot_rando.gui_qt.theme_qt import COLORS, grouped_hash
+from oot_rando.randomizer.artifact import seed_is_outdated
 
 TRACKER_KINDS = {
     "full_chests": "Chest",
@@ -75,7 +76,6 @@ class HomePage(QWidget):
         on_navigate: Callable[[str], None],
         on_open_seed: Callable[[], None],
         on_open_folder: Callable[[], None],
-        on_regenerate: Callable[[], None],
         on_see_available: Optional[Callable[[], None]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
@@ -84,7 +84,6 @@ class HomePage(QWidget):
         self._on_navigate = on_navigate
         self._on_open_seed = on_open_seed
         self._on_open_folder = on_open_folder
-        self._on_regenerate = on_regenerate
         self._on_see_available = on_see_available
 
         outer = QVBoxLayout(self)
@@ -139,7 +138,7 @@ class HomePage(QWidget):
         rg_lay.setContentsMargins(14, 10, 14, 10)
         rg_lay.setSpacing(4)
 
-        rg_title = QLabel("A newer version of this seed can be made", self.regen_box)
+        rg_title = QLabel("This seed was made on an older version", self.regen_box)
         rg_title.setStyleSheet("color: #f4eedc; font-weight: 700; font-size: 10pt; background: transparent;")
         rg_lay.addWidget(rg_title)
 
@@ -151,10 +150,10 @@ class HomePage(QWidget):
         rg_btns = QHBoxLayout()
         rg_btns.setContentsMargins(0, 4, 0, 0)
         rg_btns.setSpacing(8)
-        self.regen_btn = QPushButton("Regenerate", self.regen_box)
+        self.regen_btn = QPushButton("New seed", self.regen_box)
         self.regen_btn.setObjectName("GoldButton")
         self.regen_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.regen_btn.clicked.connect(self._on_regenerate)
+        self.regen_btn.clicked.connect(lambda: self._on_navigate("newseed"))
         rg_btns.addWidget(self.regen_btn)
 
         self.regen_dismiss_btn = QPushButton("Not now", self.regen_box)
@@ -457,7 +456,7 @@ class HomePage(QWidget):
 
         manifest = st.artifact_manifest or {}
         dismissed = manifest.get("seed_id") and st.app_state.get("regen_dismissed") == manifest.get("seed_id")
-        if st.regen_settings is not None and not dismissed:
+        if bool(st.artifact) and seed_is_outdated(manifest) and not dismissed:
             made_by = manifest.get("app_version")
             if made_by and str(made_by) == str(__version__):
                 lead = f"This seed was made before recent randomizer fixes in version {__version__}. "
@@ -465,9 +464,8 @@ class HomePage(QWidget):
                 lead = f"This seed was made by version {made_by or 'older than 0.7.3'}; this is {__version__}. "
             self.regen_text_lbl.setText(
                 lead
-                + "Regenerating applies the fixes made since, with the same name and settings. Items may be "
-                + "placed differently, so a new game may be needed"
-                + ("; the original game stays in My Games." if st.party_context else ".")
+                + "You can finish your current playthrough as-is, or roll a New Seed (with a new save) "
+                + "to get the latest logic and world fixes."
             )
             self.regen_box.show()
         else:

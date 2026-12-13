@@ -91,6 +91,23 @@ class Markers(unittest.TestCase):
         self.assertEqual([c.name for c in found[0].checks], ['KF Shop Item 2', 'KF Shop Item 5', 'KF Shop Item 7'])
         self.assertEqual(len(mm.markers(rows, {}, 'KokiriForest_Child', radius=-1)), 3)   # pin editor: apart
 
+        grid_rows = [
+            row('g5', 22.0, 10.0, 'full_shop', name='ZD Shop Right Side Top Right (adult)'),
+            row('g0', 10.0, 10.0, 'full_shop', name='ZD Shop Left Side Top Left (adult)'),
+            row('g3', 14.0, 10.0, 'full_shop', name='ZD Shop Left Side Bottom Right (adult)'),
+        ]
+        grid_found = mm.markers(grid_rows, {}, 'KokiriForest_Child')
+        self.assertEqual(len(grid_found), 1)
+        self.assertEqual(grid_found[0].name, 'ZD Shop')
+        self.assertEqual(
+            [c.name for c in grid_found[0].checks],
+            [
+                'ZD Shop Left Side Top Left (adult)',
+                'ZD Shop Left Side Bottom Right (adult)',
+                'ZD Shop Right Side Top Right (adult)',
+            ],
+        )
+
     def test_map_list(self):
         maps = mm.map_list(self.rows)
         self.assertEqual([m[0] for m in maps], ['KokiriForest_Child', 'LostWoods_Child'])

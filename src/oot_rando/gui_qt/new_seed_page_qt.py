@@ -61,34 +61,37 @@ PRESET_CARDS = [
 ]
 
 SETTING_GROUPS = (
-    ("Open world", "Zones and quests open from the start.",
-     ["game:open_forest", "starting_age", "open_kakariko", "free_epona", "open_door_of_time", "door_of_time_requirement",
-      "spiritual_stones", "zora_fountain", "gerudo_fortress", "open_gerudo_valley_bridge", "skip_child_zelda"]),
-    ("Goal", "What opens the way to Ganon.",
-     ["bridge", "bridge_stones", "bridge_medallions", "bridge_rewards", "bridge_tokens", "bridge_hearts",
-      "shuffle_ganon_bosskey", "ganon_bosskey_stones", "ganon_bosskey_medallions", "ganon_bosskey_rewards",
-      "ganon_bosskey_tokens", "ganon_bosskey_hearts", "ganon_trials", "trials", "medallion_locked_trials"]),
-    ("Logic and accessibility", "",
-     ["accessibility", "seed_pacing", "logic_no_night_tokens_without_suns_song",
-      "game:skulltulas_always_present", "free_scarecrow"]),
-    ("Item pool", "What is shuffled and what you start with.",
-     ["item_pool_value", "game:economy_preset", "start_inventory_from_pool", "shuffle_kokiri_sword",
-      "shuffle_master_sword", "shuffle_gerudo_card", "shuffle_remake_items", "blue_fire_arrows",
-      "fake_item_traps", "fill_hardness"]),
-    ("Shuffled locations", "Where items can be found.",
-     ["shuffle_chests", "shuffle_boss_hearts", "shuffle_freestanding_hearts", "tokensanity",
-      "shuffle_freestanding_items", "shuffle_npc_gifts", "shuffle_child_trade", "adult_trade",
-      "adult_trade_count", "shuffle_biggoron_sword", "shuffle_quest_rewards", "shuffle_boss_rewards",
-      "shuffle_great_fairies", "shuffle_song_items", "shopsanity", "shuffle_scrubs", "shuffle_cows"]),
-    ("Pots, crates and scenery", "The first item of each source is shuffled, then the vanilla loot.",
-     ["shuffle_pots", "shuffle_crates", "shuffle_beehives", "shuffle_bushes", "shuffle_rocks",
-      "shuffle_trees", "shuffle_signs", "keep_minor_when_full"]),
-    ("Dungeon contents", "",
-     ["shuffle_mapcompass", "shuffle_smallkeys", "key_rings", "key_rings_list", "shuffle_bosskeys"]),
-    ("Souls & languages", "", ["shuffle_enemy_spawns", "shuffle_npc_souls", "shuffle_languages"]),
-    ("Minigames", "", ["big_poe_first_count", "big_poe_count", "chicken_count"]),
-    ("Gossip Stone hints", "Dynamic progression hints when your run stalls.",
-     ["gossip_stall_hints", "gossip_stall_minutes", "gossip_stall_followup", "gossip_stall_mask"]),
+    ("World & quests", "Starting state, world openings, and quest thresholds.",
+     ["__SECTION__:World Openings & Start", "starting_age", "game:open_forest", "open_kakariko",
+      "zora_fountain", "gerudo_fortress", "open_gerudo_valley_bridge", "skip_child_zelda",
+      "__SECTION__:Door of Time & Escape", "open_door_of_time", "door_of_time_requirement", "spiritual_stones",
+      "__SECTION__:Quest Thresholds", "chicken_count", "big_poe_first_count", "big_poe_count"]),
+    ("Goal & trials", "Rainbow Bridge, Ganon's Boss Key, and Ganon's Castle trial requirements.",
+     ["__SECTION__:Rainbow Bridge", "bridge", "bridge_stones", "bridge_medallions", "bridge_rewards",
+      "bridge_tokens", "bridge_hearts",
+      "__SECTION__:Ganon's Boss Key", "shuffle_ganon_bosskey", "ganon_bosskey_stones", "ganon_bosskey_medallions",
+      "ganon_bosskey_rewards", "ganon_bosskey_tokens", "ganon_bosskey_hearts",
+      "__SECTION__:Ganon's Castle Trials", "ganon_trials", "trials", "medallion_locked_trials"]),
+    ("World checks", "Overworld chests, NPCs, shops, songs, and breakables.",
+     ["__SECTION__:Chests & Ground", "shuffle_chests", "tokensanity", "shuffle_freestanding_hearts",
+      "shuffle_freestanding_items",
+      "__SECTION__:NPCs, Shops & Songs", "shuffle_song_items", "shuffle_quest_rewards", "shuffle_great_fairies",
+      "shopsanity", "shuffle_scrubs", "shuffle_cows", "shuffle_npc_gifts", "shuffle_child_trade",
+      "adult_trade", "adult_trade_count",
+      "__SECTION__:Breakables & Scenery", "shuffle_pots", "shuffle_crates", "shuffle_beehives",
+      "shuffle_bushes", "shuffle_rocks", "shuffle_trees", "shuffle_signs", "keep_minor_when_full"]),
+    ("Dungeons & keys", "Dungeon rewards, Boss Hearts, maps, compasses, and keys.",
+     ["shuffle_boss_rewards", "shuffle_boss_hearts", "shuffle_mapcompass", "shuffle_smallkeys",
+      "key_rings", "key_rings_list", "shuffle_bosskeys"]),
+    ("Items & gear", "Starting inventory, item pool balance, and shuffled swords or passes.",
+     ["__SECTION__:Starting Gear & Item Pool", "start_inventory_from_pool", "item_pool_value",
+      "game:economy_preset", "fake_item_traps", "shuffle_remake_items",
+      "__SECTION__:Shuffled Swords & Passes", "shuffle_kokiri_sword", "shuffle_master_sword",
+      "shuffle_biggoron_sword", "shuffle_gerudo_card"]),
+    ("Logic & souls", "Solver accessibility, progression pacing, and soul or language gates.",
+     ["__SECTION__:Logic & Pacing", "accessibility", "seed_pacing", "fill_hardness",
+      "logic_no_night_tokens_without_suns_song",
+      "__SECTION__:Souls & Language Gates", "shuffle_enemy_spawns", "shuffle_npc_souls", "shuffle_languages"]),
 )
 
 HIDDEN_OPTIONS = (
@@ -728,6 +731,9 @@ class NewSeedPageQt(QWidget):
         self._key_rings_container: Optional[QWidget] = None
         self._start_tags_host: Optional[QWidget] = None
         self._start_tags_lay: Optional[_FlowLayout] = None
+        self._pre_start_lock_shuffles: Dict[str, Any] = {}
+        self._lock_note_labels: Dict[str, QLabel] = {}
+        self._section_headers: List[QWidget] = []
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -1014,9 +1020,18 @@ class NewSeedPageQt(QWidget):
                 if len(sup) > 1:
                     visible[opt.name] = opt
 
-        placed = {n for _, _, names in SETTING_GROUPS for n in names}
+        qol_extra_names = (
+            "free_epona",
+            "free_scarecrow",
+            "blue_fire_arrows",
+            "gossip_stall_hints",
+            "gossip_stall_minutes",
+            "gossip_stall_followup",
+            "gossip_stall_mask",
+        )
+        placed = {n for _, _, names in SETTING_GROUPS for n in names if not n.startswith("__SECTION__:")} | set(qol_extra_names)
         groups = [
-            (title, note, [n for n in names if n.startswith("game:") or n in visible])
+            (title, note, [n for n in names if n.startswith(("game:", "__SECTION__:")) or n in visible])
             for title, note, names in SETTING_GROUPS
         ]
         leftovers: Dict[str, List[str]] = {}
@@ -1027,11 +1042,14 @@ class NewSeedPageQt(QWidget):
             groups.append((tab, "", names))
 
         for title, note, names in groups:
-            if not names:
+            if not any(not n.startswith("__SECTION__:") for n in names):
                 continue
             self._add_group_tab(title)
             card, c_lay = self._make_card(self._groups_host, title, note)
             for name in names:
+                if name.startswith("__SECTION__:"):
+                    self._add_section_header(c_lay, card, name.split(":", 1)[1].strip())
+                    continue
                 if name.startswith("game:"):
                     key = name[5:]
                     text = GAME_OPTION_COPY.get(key, key)
@@ -1117,8 +1135,9 @@ class NewSeedPageQt(QWidget):
         qol_card, q_lay = self._make_card(
             self._groups_host,
             qol_title,
-            "Choose each option for your game. Turbo A applies to this app.",
+            "Cutscene skips, gameplay comfort, and Gossip Stone stall-hint options. (Turbo A was removed—these built-in skips replace it without breaking controller buttons.)",
         )
+        self._add_section_header(q_lay, qol_card, "Cutscenes & HUD")
         for key, label in SKIP_OPTIONS:
             q_row = _SettingRowFrame(qol_card)
             qr_lay = QHBoxLayout(q_row)
@@ -1182,40 +1201,55 @@ class NewSeedPageQt(QWidget):
             "search": "toast placement screen position top bottom left right center",
             "changed_wrap": None,
         }
-        turbo_tip = "While the app is open, holding A advances dialogue rapidly and pressing X skips cutscenes."
-        turbo_label = "Turbo A: hold A in a dialogue"
-        turbo_row = _SettingRowFrame(qol_card)
-        tr_lay = QVBoxLayout(turbo_row)
-        tr_lay.setContentsMargins(10, 6, 10, 6)
-        tr_lay.setSpacing(4)
-        tr_top = QHBoxLayout()
-        tr_top.setSpacing(8)
-        t_lbl = QLabel(turbo_label, turbo_row)
-        t_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        t_leader = _RowLeader(turbo_row)
-        turbo_row.add_leader(t_leader)
-        t_ib, t_hl = self._make_info_toggle(turbo_row, turbo_tip)
-        self.turbo_qol_cb = QCheckBox("", turbo_row)
-        self.turbo_qol_cb.setObjectName("RightCheckBox")
-        self.turbo_qol_cb.setAccessibleName(turbo_label)
-        self.turbo_qol_cb.setToolTip(turbo_tip)
-        self.turbo_qol_cb.setChecked(self.state.turbo_enabled)
-        self.turbo_qol_cb.toggled.connect(self.state.set_turbo_enabled)
-        self.state.state_changed.connect(self._sync_turbo_qol)
-        turbo_row.bind_checkbox(self.turbo_qol_cb, t_lbl)
-        tr_top.addWidget(t_lbl)
-        tr_top.addWidget(t_leader, 1)
-        tr_top.addWidget(t_ib)
-        tr_top.addWidget(self.turbo_qol_cb)
-        tr_lay.addLayout(tr_top)
-        tr_lay.addWidget(t_hl)
-        q_lay.addWidget(turbo_row)
-        self._setting_rows["qol:turbo_a"] = {
+        self._add_section_header(q_lay, qol_card, "Gameplay Comfort")
+        for comfort_opt in ("free_epona", "free_scarecrow", "blue_fire_arrows"):
+            if comfort_opt in visible:
+                self._add_option_row(q_lay, qol_card, qol_title, visible[comfort_opt])
+        sk_text = GAME_OPTION_COPY.get("skulltulas_always_present", "skulltulas_always_present")
+        sk_tip = GAME_OPTION_TIPS.get("skulltulas_always_present", "")
+        sk_row = _SettingRowFrame(qol_card)
+        skr_lay = QVBoxLayout(sk_row)
+        skr_lay.setContentsMargins(10, 6, 10, 6)
+        skr_lay.setSpacing(4)
+        sk_top = QHBoxLayout()
+        sk_top.setSpacing(8)
+        sk_lbl = QLabel(sk_text, sk_row)
+        sk_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        sk_leader = _RowLeader(sk_row)
+        sk_row.add_leader(sk_leader)
+        sk_cb = QCheckBox("", sk_row)
+        sk_cb.setObjectName("RightCheckBox")
+        sk_cb.setAccessibleName(sk_text)
+        sk_cb.setChecked(bool(self.state.skulltulas_always_present))
+        sk_cb.toggled.connect(lambda v: self.state.write_app_state(skulltulas_always_present=bool(v)))
+        self._game_cbs["skulltulas_always_present"] = sk_cb
+        sk_row.bind_checkbox(sk_cb, sk_lbl)
+        sk_top.addWidget(sk_lbl)
+        sk_top.addWidget(sk_leader, 1)
+        if sk_tip:
+            sk_ib, sk_hl = self._make_info_toggle(sk_row, sk_tip)
+            sk_top.addWidget(sk_ib)
+            sk_top.addWidget(sk_cb)
+            skr_lay.addLayout(sk_top)
+            skr_lay.addWidget(sk_hl)
+        else:
+            sk_top.addWidget(sk_cb)
+            skr_lay.addLayout(sk_top)
+        q_lay.addWidget(sk_row)
+        self._setting_rows["game:skulltulas_always_present"] = {
             "group": qol_title,
-            "widget": turbo_row,
-            "search": "turbo a hold a dialogue cutscene skip",
+            "widget": sk_row,
+            "search": (sk_text + " " + sk_tip).casefold(),
             "changed_wrap": None,
         }
+        gossip_present = [
+            n for n in ("gossip_stall_hints", "gossip_stall_minutes", "gossip_stall_followup", "gossip_stall_mask")
+            if n in visible
+        ]
+        if gossip_present:
+            self._add_section_header(q_lay, qol_card, "Gossip Stone Hints")
+            for gname in gossip_present:
+                self._add_option_row(q_lay, qol_card, qol_title, visible[gname])
         qol_card.hide()
         self._group_cards[qol_title] = qol_card
         self._groups_lay.addWidget(qol_card)
@@ -1248,6 +1282,22 @@ class NewSeedPageQt(QWidget):
         self._groups_lay.addWidget(share_card)
 
         self._nav_lay.addStretch(1)
+
+    def _add_section_header(self, parent_lay: QVBoxLayout, card: QWidget, title: str) -> None:
+        if not title:
+            return
+        wrap = QWidget(card)
+        w_lay = QVBoxLayout(wrap)
+        w_lay.setContentsMargins(4, 8, 4, 2)
+        w_lay.setSpacing(3)
+        lbl = QLabel(title.upper(), wrap)
+        lbl.setObjectName("FieldLabel")
+        w_lay.addWidget(lbl)
+        line = QFrame(wrap)
+        line.setObjectName("RuleLine")
+        w_lay.addWidget(line)
+        parent_lay.addWidget(wrap)
+        self._section_headers.append(wrap)
 
     def _make_changed_controls(self, parent: QWidget, opt_name: str) -> QWidget:
         wrap = QWidget(parent)
@@ -1457,6 +1507,13 @@ class NewSeedPageQt(QWidget):
             if help_lbl is not None:
                 rw_lay.addWidget(help_lbl)
 
+        lock_lbl = QLabel("", row_wrap)
+        lock_lbl.setWordWrap(True)
+        lock_lbl.setStyleSheet(f"color: {COLORS['red']}; font-size: 8.5pt; font-weight: 600;")
+        lock_lbl.hide()
+        rw_lay.addWidget(lock_lbl)
+        self._lock_note_labels[opt.name] = lock_lbl
+
         parent_lay.addWidget(row_wrap)
         self._setting_rows[opt.name] = {
             "group": group_title,
@@ -1474,6 +1531,8 @@ class NewSeedPageQt(QWidget):
                 self.setting_search.blockSignals(False)
 
         query = self.setting_search.text().strip().casefold()
+        for sec_w in self._section_headers:
+            sec_w.setVisible(not query)
         hits: Dict[str, int] = {}
         for name, rec in self._setting_rows.items():
             match = (not query) or (query in rec["search"])
@@ -1529,6 +1588,7 @@ class NewSeedPageQt(QWidget):
         if dlg.exec() == StartingItemsDialog.DialogCode.Accepted:
             chosen = dlg.selected_items()
             self._full_values["start_inventory_from_pool"] = chosen
+            self._sync_starting_item_locks()
             self._refresh_starting_items_preview()
             self._update_changes_and_presets()
             self._push_full_options_to_state()
@@ -1537,9 +1597,51 @@ class NewSeedPageQt(QWidget):
         items = dict(self._full_values.get("start_inventory_from_pool") or {})
         items.pop(item_name, None)
         self._full_values["start_inventory_from_pool"] = items
+        self._sync_starting_item_locks()
         self._refresh_starting_items_preview()
         self._update_changes_and_presets()
         self._push_full_options_to_state()
+
+    def _sync_starting_item_locks(self) -> None:
+        base = rando_options.validate(rando_options.preset(self._base_preset))
+        self._pre_start_lock_shuffles = rando_options.reconcile_starting_item_locks(
+            self._full_values,
+            pre_locks=self._pre_start_lock_shuffles,
+            fallback_defaults=base,
+        )
+        locked_map = rando_options.starting_item_locked_options(self._full_values)
+        all_lockable = {opt_name for _, opt_name, _ in rando_options.SINGLE_ITEM_SHUFFLE_LOCKS} | {
+            "shuffle_boss_rewards",
+            "shuffle_song_items",
+        }
+        for opt_name in all_lockable:
+            if opt_name in self._full_values:
+                val = self._full_values[opt_name]
+                entry = self._option_widgets.get(opt_name)
+                if entry is not None:
+                    kind, widget = entry
+                    if kind == "bool":
+                        prev = self._updating
+                        self._updating = True
+                        try:
+                            widget.setChecked(bool(val))
+                        finally:
+                            self._updating = prev
+                    else:
+                        self._sync_single_option_widget(opt_name, val)
+                    is_locked = opt_name in locked_map
+                    widget.setEnabled(not is_locked)
+                    rec = self._setting_rows.get(opt_name)
+                    if rec is not None and rec.get("widget") is not None:
+                        rec["widget"].setEnabled(not is_locked)
+            note_lbl = self._lock_note_labels.get(opt_name)
+            if note_lbl is not None:
+                if opt_name in locked_map:
+                    note_lbl.setText(locked_map[opt_name][1])
+                    note_lbl.show()
+                else:
+                    note_lbl.setText("")
+                    note_lbl.hide()
 
     def _refresh_starting_items_preview(self) -> None:
         entry = self._option_widgets.get("start_inventory_from_pool")
@@ -1677,8 +1779,12 @@ class NewSeedPageQt(QWidget):
     def _on_option_changed(self, name: str, value: Any) -> None:
         if self._updating:
             return
+        if name in rando_options.starting_item_locked_options(self._full_values):
+            self._sync_starting_item_locks()
+            return
         self._full_values[name] = value
         self._reconcile_dependent_options(changed_key=name)
+        self._sync_starting_item_locks()
         if name in ("key_rings", "ganon_trials", "gossip_stall_hints", "bridge", "shuffle_ganon_bosskey", "adult_trade"):
             self._sync_key_rings_visibility()
         self._update_changes_and_presets()
@@ -1698,14 +1804,18 @@ class NewSeedPageQt(QWidget):
     def _apply_preset(self, key: str) -> None:
         self._base_preset = key
         self._active_seed_loadout = ""
+        self._pre_start_lock_shuffles = {}
         self._loadout_store.set_active_name("")
         self._apply_full_dict(rando_options.preset(key))
         self._refresh_seed_loadout_pills()
 
     def _reset_to_preset(self) -> None:
+        self._pre_start_lock_shuffles = {}
         self._apply_full_dict(rando_options.preset(self._base_preset))
 
     def _reset_option(self, name: str) -> None:
+        if name in rando_options.starting_item_locked_options(self._full_values):
+            return
         base = rando_options.validate(rando_options.preset(self._base_preset))
         if name in base:
             vals = dict(self._full_values)
@@ -1767,6 +1877,7 @@ class NewSeedPageQt(QWidget):
             self._refresh_starting_items_preview()
         finally:
             self._updating = False
+        self._sync_starting_item_locks()
         self._sync_key_rings_visibility()
         self._update_changes_and_presets()
         self._push_full_options_to_state()
@@ -1795,10 +1906,14 @@ class NewSeedPageQt(QWidget):
             card.set_selected(key == self._base_preset)
 
         base = rando_options.validate(rando_options.preset(self._base_preset))
+        locked_map = rando_options.starting_item_locked_options(current_vals)
         counts: Dict[str, int] = {}
         for name, rec in self._setting_rows.items():
             cw = rec.get("changed_wrap")
             if cw is None or name not in base or name in ("fast_chests", "auto_skip_cutscenes"):
+                continue
+            if name in locked_map:
+                cw.setVisible(False)
                 continue
             changed = current_vals.get(name) != base.get(name)
             cw.setVisible(changed)
@@ -1830,6 +1945,7 @@ class NewSeedPageQt(QWidget):
     def build_settings(self) -> Settings:
         seed_text = self.seed_edit.text().strip() or secrets.token_hex(8)
         self.seed_edit.setText(seed_text)
+        self._sync_starting_item_locks()
         full = dict(rando_options.validate(self._full_values))
         auto_skip_cb = self._skip_cbs["auto_skip_cutscenes"].isChecked() if "auto_skip_cutscenes" in self._skip_cbs else False
         full["auto_skip_cutscenes"] = bool(auto_skip_cb)
@@ -2279,28 +2395,11 @@ class NewSeedPageQt(QWidget):
         if settings.full is not None:
             self._apply_full_dict(settings.full)
 
-    def start_regeneration(
-        self, settings: Settings, suggested_party_name: str = ""
-    ) -> None:
-        try:
-            if settings.full is not None:
-                self.apply_settings(settings)
-            else:
-                self.seed_edit.setText(settings.seed)
-        except Exception:
-            pass
-        self._suggested_party_name = suggested_party_name.strip()
-        try:
-            self._start_generate(override_settings=settings, is_regeneration=True)
-        finally:
-            self._suggested_party_name = ""
-
     def _start_generate(
         self,
         _checked: bool = False,
         *,
         override_settings: Optional[Settings] = None,
-        is_regeneration: bool = False,
     ) -> None:
         if self._worker is not None and self._worker.isRunning():
             return
@@ -2317,12 +2416,7 @@ class NewSeedPageQt(QWidget):
             else:
                 QMessageBox.warning(self, "Game file missing", msg_nup)
             return
-        ctx = self.state.party_context
-        effective_mods = (
-            str(ctx["mods"])
-            if (is_regeneration and isinstance(ctx, dict) and ctx.get("mods"))
-            else str(self.state.mods or "")
-        )
+        effective_mods = str(self.state.mods or "")
         if not effective_mods or not Path(effective_mods).is_dir():
             msg_mods = "Choose your Mods folder in Setup first."
             if hasattr(win, "show_notice"):
@@ -2357,42 +2451,17 @@ class NewSeedPageQt(QWidget):
             from PySide6.QtWidgets import QInputDialog
             from oot_rando.gui_qt.midna_bridge import generate_for_party
 
-            default_party = (
-                getattr(self, "_suggested_party_name", "") or settings.seed
-            )
             party_name, ok = QInputDialog.getText(
-                self, "New party", "Party name:", text=default_party
+                self, "New party", "Party name:", text=settings.seed
             )
             if not ok or not party_name.strip():
                 return
             party_name = party_name.strip()
             lib = pp.party_library
-            continuing = False
-            tracker_path: Optional[Path] = None
-            active_party: Optional[dict] = None
-            if (
-                is_regeneration
-                and lib.active_id
-                and isinstance(ctx, dict)
-                and lib.active_id == ctx.get("id")
-            ):
-                try:
-                    active_party = lib.get(lib.active_id)
-                except Exception:
-                    active_party = dict(ctx)
-                if active_party is not None and active_party.get("saves"):
-                    continuing = True
-                    cand_trk = lib.tracker_dir(lib.active_id) / "tracker.json"
-                    if cand_trk.is_file():
-                        tracker_path = cand_trk
-            if continuing and active_party is not None:
-                saves_root = Path(active_party["saves"])
-                mods_p = Path(active_party.get("mods") or effective_mods)
-            else:
-                mods_p = Path(effective_mods)
-                saves_root = pp.resolve_save_destination(mods_p, parent=self)
-                if saves_root is None:
-                    return
+            mods_p = Path(effective_mods)
+            saves_root = pp.resolve_save_destination(mods_p, parent=self)
+            if saves_root is None:
+                return
             if self._on_pause_services is not None:
                 try:
                     self._on_pause_services()
@@ -2419,8 +2488,8 @@ class NewSeedPageQt(QWidget):
                     ap_address=ap_addr,
                     outgoing_address=out_addr,
                     midna_window=midna_win,
-                    continuing=continuing,
-                    tracker=tracker_path,
+                    continuing=False,
+                    tracker=None,
                 )
 
             party_job = _party_job
@@ -2480,12 +2549,6 @@ class NewSeedPageQt(QWidget):
             win.show_notice("error", "Generation failed", message)
         else:
             QMessageBox.warning(self, "Generation failed", message)
-
-    def _sync_turbo_qol(self) -> None:
-        if hasattr(self, "turbo_qol_cb"):
-            self.turbo_qol_cb.blockSignals(True)
-            self.turbo_qol_cb.setChecked(self.state.turbo_enabled)
-            self.turbo_qol_cb.blockSignals(False)
 
     def _sync_toast_qol(self) -> None:
         if "in_game_toasts" in self._skip_cbs and self._skip_cbs["in_game_toasts"].isChecked() != self.state.in_game_toasts:

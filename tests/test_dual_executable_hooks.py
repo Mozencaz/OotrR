@@ -192,6 +192,39 @@ class DualExecutableHooksTest(unittest.TestCase):
         ]
         self.assertEqual(win.find_game(), (201, 5200))
 
+    def test_kwin_find_game_window_rejects_non_2026_soh_tokens(self):
+        try:
+            from oot_rando.gui_qt import game_overlay_qt as goq
+        except ImportError:
+            self.skipTest("PySide6 not installed")
+
+        tracker = object.__new__(goq._KWinWaylandTracker)
+        with mock.patch.dict(os.environ, {"IMPSHOT_LAUNCHER_PID": "3000"}, clear=False):
+            # Rejects Ship of Harkinian / soh captions & classes
+            tracker.windows = {
+                "soh_cap": {
+                    "pid": 6100, "x": 0, "y": 0, "w": 1280, "h": 720,
+                    "caption": "Ship of Harkinian", "cls": "soh-app", "active": True,
+                },
+                "soh_cls": {
+                    "pid": 6101, "x": 0, "y": 0, "w": 1280, "h": 720,
+                    "caption": "Game Window", "cls": "soh", "active": False,
+                },
+            }
+            self.assertIsNone(tracker.find_game_window(set()))
+
+            # Matches Remake / port tokens and known emulator PIDs
+            for key, win_info, pids in (
+                ("ls", {"pid": 7001, "x": 0, "y": 0, "w": 1280, "h": 720, "caption": "Longshot", "cls": "longshot-game", "active": True}, set()),
+                ("hs", {"pid": 7002, "x": 0, "y": 0, "w": 1280, "h": 720, "caption": "Hookshot", "cls": "hookshot", "active": True}, set()),
+                ("oot", {"pid": 7003, "x": 0, "y": 0, "w": 1280, "h": 720, "caption": "Ocarina of Time", "cls": "eden", "active": True}, set()),
+                ("emu_pid", {"pid": 7004, "x": 0, "y": 0, "w": 1280, "h": 720, "caption": "Ryujinx", "cls": "ryujinx", "active": True}, {7004}),
+            ):
+                tracker.windows = {key: win_info}
+                hit = tracker.find_game_window(pids)
+                self.assertIsNotNone(hit, key)
+                self.assertEqual(hit[0], key)
+
 
 if __name__ == "__main__":
     unittest.main()

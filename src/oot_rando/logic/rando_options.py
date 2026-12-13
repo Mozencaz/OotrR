@@ -72,19 +72,81 @@ GENERIC_KEYS = 'Remake keys are generic (credited to the current dungeon): impos
 # Items that can be held from the start (silent pouch add at the end of the opening).
 # Trade items and dungeon items have no pouch actor of their own yet.
 STARTABLE_ITEMS = (
-    'Kokiri Sword', 'Biggoron Sword', 'Deku Shield', 'Hylian Shield', 'Mirror Shield',
+    'Kokiri Sword', 'Master Sword', 'Biggoron Sword', 'Deku Shield', 'Hylian Shield', 'Mirror Shield',
     'Goron Tunic', 'Zora Tunic',
     'Slingshot', 'Bow', 'Boomerang', 'Progressive Hookshot', 'Megaton Hammer', 'Lens of Truth',
     'Bomb Bag', 'Bombchus (10)', 'Fire Arrows', 'Ice Arrows', 'Light Arrows', 'Dins Fire', 'Farores Wind', 'Nayrus Love',
     'Iron Boots', 'Hover Boots', 'Progressive Strength Upgrade', 'Progressive Scale', 'Progressive Wallet',
     'Deku Nut Capacity', 'Deku Stick Capacity', 'Magic Meter', 'Double Defense', 'Ocarina', 'Bottle',
-    'Bottle with Milk', 'Zeldas Letter', 'Stone of Agony', 'Heart Container', 'Piece of Heart',
+    'Bottle with Milk', 'Zeldas Letter', 'Gerudo Membership Card', 'Stone of Agony', 'Heart Container', 'Piece of Heart',
     'Gold Skulltula Token', 'Kokiri Emerald', 'Goron Ruby', 'Zora Sapphire', 'Forest Medallion',
     'Fire Medallion', 'Water Medallion', 'Spirit Medallion', 'Shadow Medallion', 'Light Medallion',
     'Zeldas Lullaby', 'Eponas Song', 'Sarias Song', 'Suns Song', 'Song of Time', 'Song of Storms',
     'Minuet of Forest', 'Bolero of Fire', 'Serenade of Water', 'Requiem of Spirit', 'Nocturne of Shadow',
     'Prelude of Light',
 )
+SINGLE_ITEM_SHUFFLE_LOCKS = (
+    ('Kokiri Sword', 'shuffle_kokiri_sword', False),
+    ('Master Sword', 'shuffle_master_sword', False),
+    ('Biggoron Sword', 'shuffle_biggoron_sword', False),
+    ('Gerudo Membership Card', 'shuffle_gerudo_card', False),
+)
+ALL_DUNGEON_REWARD_ITEMS = (
+    'Kokiri Emerald', 'Goron Ruby', 'Zora Sapphire',
+    'Light Medallion', 'Forest Medallion', 'Fire Medallion',
+    'Water Medallion', 'Spirit Medallion', 'Shadow Medallion',
+)
+ALL_SONG_ITEMS = (
+    'Zeldas Lullaby', 'Eponas Song', 'Sarias Song', 'Suns Song', 'Song of Time', 'Song of Storms',
+    'Minuet of Forest', 'Bolero of Fire', 'Serenade of Water', 'Requiem of Spirit',
+    'Nocturne of Shadow', 'Prelude of Light',
+)
+
+
+def starting_item_locked_options(options):
+    """Return ``{option_name: (forced_value, reason)}`` for shuffle options superseded by starting items."""
+    start_inv = (options or {}).get('start_inventory_from_pool') or {}
+    if not isinstance(start_inv, dict) or not start_inv:
+        return {}
+    locked = {}
+    for item_name, opt_name, forced_val in SINGLE_ITEM_SHUFFLE_LOCKS:
+        if int(start_inv.get(item_name, 0) or 0) > 0:
+            locked[opt_name] = (forced_val, f'Disabled: {item_name} is granted as a starting item.')
+    if all(int(start_inv.get(it, 0) or 0) > 0 for it in ALL_DUNGEON_REWARD_ITEMS):
+        locked['shuffle_boss_rewards'] = (
+            'vanilla',
+            'Disabled: All Spiritual Stones and Medallions are granted as starting items.',
+        )
+    if all(int(start_inv.get(it, 0) or 0) > 0 for it in ALL_SONG_ITEMS):
+        locked['shuffle_song_items'] = (
+            'song',
+            'Disabled: All 12 songs are granted as starting items.',
+        )
+    return locked
+
+
+def reconcile_starting_item_locks(values, pre_locks=None, fallback_defaults=None):
+    """Force starting-item-locked shuffle options off, restoring saved values once unlocked."""
+    if not isinstance(values, dict):
+        return {}
+    saved = dict(pre_locks) if isinstance(pre_locks, dict) else {}
+    locked = starting_item_locked_options(values)
+    all_lockable = {opt_name for _, opt_name, _ in SINGLE_ITEM_SHUFFLE_LOCKS} | {
+        'shuffle_boss_rewards',
+        'shuffle_song_items',
+    }
+    for opt_name in sorted(all_lockable):
+        if opt_name in locked:
+            forced_val, _reason = locked[opt_name]
+            if opt_name not in saved and opt_name in values:
+                saved[opt_name] = values[opt_name]
+            values[opt_name] = forced_val
+        elif opt_name in saved:
+            restored = saved.pop(opt_name)
+            if isinstance(fallback_defaults, dict) and restored is None and opt_name in fallback_defaults:
+                restored = fallback_defaults[opt_name]
+            values[opt_name] = restored
+    return saved
 MAX_START_COUNT = 100
 KEY_RING_DUNGEONS = ('Forest Temple', 'Fire Temple', 'Water Temple', 'Shadow Temple', 'Spirit Temple',
                      'Bottom of the Well', 'Gerudo Training Ground', 'Ganons Castle')

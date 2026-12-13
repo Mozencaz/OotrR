@@ -16,22 +16,21 @@ from tkinter import font as tkfont
 from oot_rando import native_dialogs as filedialog
 
 from oot_rando.archipelago.bridge import to_ap_yaml
-from oot_rando.randomizer.randomizer_core import Settings, CHECKS, GENERATOR_VERSION, settings_from_patch
+from oot_rando.randomizer.randomizer_core import Settings, GENERATOR_VERSION, settings_from_patch
 from oot_rando.patching.item_replacements import (DEFAULT_ECONOMY_PRESET, ECONOMY_DESCRIPTION, ECONOMY_PRESETS,
                                                    economy_preset_tooltip)
-from oot_rando.randomizer.artifact import read_artifact, regeneration_settings
+from oot_rando.randomizer.artifact import read_artifact, seed_is_outdated
 from oot_rando.randomizer.mods_folder import validate_mod_directory
 from oot_rando.randomizer.seed_loadouts import SeedLoadoutStore
 from oot_rando.randomizer.qol_install import install_qol
-from oot_rando.tracker.auto_tracker import TrackerSession, find_save_slots, newest_save
+from oot_rando.tracker.auto_tracker import TrackerSession, newest_save
 from oot_rando.tracker import game_overlay
 from oot_rando.tracker.map_model import shown_name
 from oot_rando.tracker import live_memory
 from oot_rando.randomizer import spoiler_report
 from oot_rando.randomizer import settings_string
-from oot_rando.tracker import turbo_a
 from oot_rando.gui.rupee_custom_panel import RupeeCustomPanel
-from oot_rando.patching.randomize_kokiri import POOL, TITLE
+from oot_rando.patching.randomize_kokiri import TITLE
 from oot_rando.catalog import forging
 from oot_rando.game.randomizer_categories import CATEGORIES
 from oot_rando.game.world_maps import SAFE_CATEGORIES
@@ -45,12 +44,7 @@ from oot_rando import __version__ as APP_VERSION, updater
 from oot_rando import pc_port
 
 STATE = state_dir()
-LABELS = dict(zip(POOL, ('Green Rupee', 'Blue Rupee', 'Red Rupee', 'Purple Rupee',
-                        'Gold Rupee', 'Deku Nuts', 'Deku Seeds', 'Arrows: small bundle',
-                        'Arrows: medium bundle', 'Arrows: large bundle', 'Deku Shield', 'Hylian Shield')))
-GAME_OPTIONS = [('randomize_chests', 'Randomize the four Kokiri chests (child and adult)'),
-                ('avoid_vanilla', 'Avoid vanilla rewards when the pool allows it'),
-                ('open_forest', 'Open the way from Kokiri Forest to Hyrule Field'),
+GAME_OPTIONS = [('open_forest', 'Open the way from Kokiri Forest to Hyrule Field'),
                 ('skulltulas_always_present', 'Night-only gold skulltulas present day and night')]
 SKIP_OPTIONS = [('skip_locked_cutscenes', 'Skippable cutscenes: intro, title screen demo and end credits'),
                 ('skip_auto_dialogues', 'Automatic dialogues skippable with + (minigames, Navi: 12 sequences)'),
@@ -448,7 +442,6 @@ class Application(PartiesPage):
         self.configure_theme()
         self.events, self.busy = queue.Queue(), False
         self.artifact, self.tracker, self.overlay, self.hud = None, None, None, None
-        self.regen_settings = None   # settings of an installed seed made by an older generator
         self.artifact_manifest = None   # manifest of self.artifact (set by use_artifact)
         self.hud_status = tk.StringVar(value='')
         self.zone_open, self.tracker_scroll, self.tracker_trees = {}, {}, {}
@@ -463,14 +456,11 @@ class Application(PartiesPage):
         self.economy_display = tk.StringVar(value=ECONOMY_PRESETS[DEFAULT_ECONOMY_PRESET].label)
         self.nup, self.mods = tk.StringVar(), tk.StringVar()
         self.options = {name: tk.BooleanVar(value=True) for name, _ in OPTIONS}
-        self.options['randomize_chests'].set(False)
         self.options['skulltulas_always_present'].set(False)
         self.options['auto_skip_cutscenes'].set(False)
         self.manual_skip = tk.BooleanVar(value=True)
         self.bind_manual_skip()
-        self.pool = {name: tk.BooleanVar(value=name.startswith('TBox_Rupee_')) for name in POOL}
         self.categories = {name: tk.BooleanVar(value=False) for name in CATEGORIES}
-        self.excluded = {check['id']: tk.BooleanVar(value=False) for check in CHECKS}
         self.qol_options = {'intro_skip': tk.BooleanVar(value=True), 'fast_chests': tk.BooleanVar(value=True)}
         self.show_completed = tk.BooleanVar(value=True)
         self.show_blocked = tk.BooleanVar(value=True)
@@ -478,7 +468,6 @@ class Application(PartiesPage):
         self.auto_save = tk.BooleanVar(value=True)
         self.app_state = self.read_app_state()
         self.init_parties()
-        self.turbo_enabled = tk.BooleanVar(value=self.app_state.get('turbo_a', True) is not False)
         # Remembered between app starts (it was off again at every start: 15/11 report, issue #39).
         self.options['skulltulas_always_present'].set(self.app_state.get('skulltulas_always_present') is True)
         self.options['skulltulas_always_present'].trace_add(
@@ -500,8 +489,6 @@ class Application(PartiesPage):
             self.auto_save.set(self.app_state['auto_save'])
         if self.app_state.get('save_path') and not self.auto_save.get():
             self.save_path.set(self.app_state['save_path'])
-        self.turbo = None
-        self.turbo_status = tk.StringVar(value='')
         self.ap_client, self.ap_manifest, self.ap_log_seen = None, None, 0
         self.ap_address = tk.StringVar(value=self.app_state.get('ap_address') or 'archipelago.gg:38281')
         self.ap_password, self.ap_slot, self.ap_chat = tk.StringVar(), tk.StringVar(), tk.StringVar()
@@ -587,7 +574,6 @@ class Application(PartiesPage):
             self._schedule_after(2500, lambda: self.check_for_updates(silent=True))
         self._schedule_after(1800, self.tracker_tick)
         self._schedule_after(50, self.restore_last_artifact)
-        self._schedule_after(60, self.start_turbo)
 
     def _schedule_after(self, delay_ms, callback):
         if getattr(self, 'closed', False):
@@ -934,7 +920,6 @@ class Application(PartiesPage):
         ttk.Entry(row, textvariable=self.slot, width=22).pack(side='left')
         ttk.Button(row, text='Reload the tracker', command=self.load_tracker).pack(side='left', padx=(8, 0))
         ttk.Label(box, textvariable=self.connection_status, style='Small.TLabel', wraplength=760).pack(anchor='w')
-        ttk.Label(box, textvariable=self.turbo_status, style='Small.TLabel').pack(anchor='w')
         box = self.card(parent, 'My Games', 'Optional. When on, every generated seed is kept with its own save in a '
                         'named game that you can switch between. When off, seeds are installed directly in the '
                         'mods folder.')
@@ -1039,16 +1024,17 @@ class Application(PartiesPage):
         self.home_hash_label = ttk.Label(hero, textvariable=self.home_hash, style='HeroHash.TLabel')
         self.home_hash_label.pack(anchor='w', pady=(2, 0))
         ttk.Frame(hero, style='HeroIn.TFrame', height=12).pack(fill='x')
-        # Regeneration offered by an older seed: why, and what it changes.
+        # Older-version notice: finish current run or roll a fresh New Seed.
         self.home_regen = ttk.Frame(hero, style='HeroNotice.TFrame', padding=(14, 10, 14, 10))
         self.home_regen_text = tk.StringVar()
-        ttk.Label(self.home_regen, text='A newer version of this seed can be made', style='HeroNotice.TLabel',
+        ttk.Label(self.home_regen, text='This seed was made on an older version', style='HeroNotice.TLabel',
                   font=self.fonts.strong).pack(anchor='w')
         ttk.Label(self.home_regen, textvariable=self.home_regen_text, style='HeroNoticeMuted.TLabel',
                   wraplength=640, justify='left').pack(anchor='w', pady=(2, 8))
         row = ttk.Frame(self.home_regen, style='HeroNotice.TFrame')
         row.pack(anchor='w')
-        ttk.Button(row, text='Regenerate', style='HeroNotice.Accent.TButton', command=self.regenerate).pack(side='left')
+        ttk.Button(row, text='New seed', style='HeroNotice.Accent.TButton',
+                   command=lambda: self.show_page('newseed')).pack(side='left')
         ttk.Button(row, text='Not now', style='HeroNotice.TButton', command=self.dismiss_regeneration).pack(side='left', padx=(8, 0))
         self.home_bar = ttk.Progressbar(hero, style='Hero.Horizontal.TProgressbar', maximum=1, value=0)
         self.home_bar.pack(fill='x')
@@ -1194,18 +1180,20 @@ class Application(PartiesPage):
             self.home_primary.configure(text='Continue', command=lambda: self.show_page('tracker'))
             self.home_secondary.configure(text='New seed', command=lambda: self.show_page('newseed'))
         else:
-            self.regen_settings = None
             self.home_primary.configure(text='Create a seed', command=lambda: self.show_page('newseed'))
             self.home_secondary.configure(text='Open a seed…', command=self.open_artifact)
         manifest = self.artifact_manifest or {}
         dismissed = manifest.get('seed_id') and self.app_state.get('regen_dismissed') == manifest.get('seed_id')
-        if self.regen_settings is not None and not dismissed:
+        if self.artifact and seed_is_outdated(manifest) and not dismissed:
             made_by = manifest.get('app_version')
+            if made_by and str(made_by) == str(APP_VERSION):
+                lead = f'This seed was made before recent randomizer fixes in version {APP_VERSION}. '
+            else:
+                lead = f'This seed was made by version {made_by or "older than 0.7.3"}; this is {APP_VERSION}. '
             self.home_regen_text.set(
-                f'This seed was made by version {made_by or "older than 0.7.3"}; this is {APP_VERSION}. '
-                'Regenerating applies the fixes made since, with the same name and settings. Items may be '
-                'placed differently, so a new game may be needed'
-                + ('; the original game stays in My Games.' if self.party_context else '.'))
+                lead
+                + 'You can finish your current playthrough as-is, or roll a New Seed (with a new save) '
+                + 'to get the latest logic and world fixes.')
             if not self.home_regen.winfo_manager():
                 self.home_regen.pack(fill='x', pady=(0, 14), before=self.home_bar if self.home_bar.winfo_manager()
                                      else self.home_hint if self.home_hint.winfo_manager() else self.home_row)
@@ -1335,7 +1323,6 @@ class Application(PartiesPage):
 
     def build_categories(self):
         parent = self.settings_body
-        self.full_enabled = tk.BooleanVar(value=True)
         self.full_vars, self.category_controls = {}, {}
         self.base_preset = 'ap_defaults'   # the preset the "changed" marks compare with
         self.setting_rows, self.setting_cards, self.setting_nav = {}, {}, {}
@@ -1449,7 +1436,11 @@ class Application(PartiesPage):
         ttk.Frame(nav, style='Page.TFrame', height=1).pack(fill='x', pady=6)
         title = 'Quality of life'
         tab(title)
-        box = self.setting_cards[title] = self.card(content, title, 'Choose each option for your game. Turbo A applies to this app.')
+        box = self.setting_cards[title] = self.card(
+            content,
+            title,
+            'Choose each option for your game. (Turbo A was removed—these built-in skips replace it without breaking controller buttons.)',
+        )
         box.pack_forget()
         rows = ttk.Frame(box)
         rows.pack(fill='x')
@@ -1459,9 +1450,6 @@ class Application(PartiesPage):
             variable = self.manual_skip if name == 'manual_skip' else self.options[name]
             self.switch_row(rows, index, text, variable,
                             tip=text + '\nApplies when you generate a game. Turn off to keep the original behaviour.')
-        self.switch_row(rows, len(SKIP_ROWS), 'Turbo A: hold A in a dialogue', self.turbo_enabled,
-                        command=self.turbo_toggled,
-                        tip='Turbo A\nPC port: repeat A while held in a dialogue. Remembered between app starts; takes effect immediately.')
         title = 'Share these settings'
         tab(title)
         box = self.setting_cards[title] = self.card(content, title, 'A file of these settings, or an Archipelago YAML.')
@@ -1482,7 +1470,7 @@ class Application(PartiesPage):
         self.keep_goal_counts_relevant()
         self.keep_trade_count_relevant()
         self.show_setting_group(groups[0][0])
-        self.apply_full(rando_options.preset('ap_defaults'), enable=True)
+        self.apply_full(rando_options.preset('ap_defaults'))
         try:
             doc = self.saved_presets.read()
             self.refresh_saved_presets(doc['active'], doc)
@@ -1852,10 +1840,10 @@ class Application(PartiesPage):
             except (OSError, ValueError) as exc:
                 self.show_notice('warn', 'Could not update the active preset', str(exc))
         self.base_preset = key
-        self.apply_full(rando_options.preset(key), enable=True)
+        self.apply_full(rando_options.preset(key))
 
     def reset_to_preset(self):
-        self.apply_full(rando_options.preset(self.base_preset), enable=True)
+        self.apply_full(rando_options.preset(self.base_preset))
 
     def set_full_value(self, name, value):
         option, variable = rando_options.BY_NAME[name], self.full_vars[name]
@@ -2020,7 +2008,7 @@ class Application(PartiesPage):
 
     def sync_categories(self):
         """Complete mode: each checkbox shows the state of its solver options."""
-        if not self.full_enabled.get() or len(self.full_vars) != len(rando_options.OPTIONS):
+        if len(self.full_vars) != len(rando_options.OPTIONS):
             return
         try:
             values = self.full_values()
@@ -2032,9 +2020,8 @@ class Application(PartiesPage):
                 variable.set(checked)
 
     def update_category_states(self):
-        full = self.full_enabled.get()
         for name, control in self.category_controls.items():
-            enabled = name in rando_options.CATEGORY_OPTIONS if full else name in SAFE_CATEGORIES
+            enabled = name in rando_options.CATEGORY_OPTIONS
             control.state(['!disabled'] if enabled else ['disabled'])
             if not enabled:
                 self.categories[name].set(False)
@@ -2536,25 +2523,6 @@ class Application(PartiesPage):
         self.save_path.set(str(newest))
         return True
 
-    def start_turbo(self):
-        """Keep the A forwarding service alive even when repetition is disabled."""
-        if self.turbo:
-            self.turbo.stop()
-        self.turbo = turbo_a.TurboA(self.hookshot_root() or '')
-        self.turbo.enabled = self.turbo_enabled.get()
-        self.turbo.start()
-        self.turbo_status.set(self.turbo.status)
-
-    def turbo_toggled(self):
-        enabled = self.turbo_enabled.get()
-        self.write_app_state(turbo_a=enabled)
-        if self.turbo:
-            # Stopping the service would remove A from a running remapped game.
-            self.turbo.enabled = enabled
-            if self.turbo.running:
-                self.turbo.status = ('Turbo A on' if enabled else 'Turbo A off') + '; press X to skip a cutscene'
-        self.turbo_status.set('Turbo A on' if enabled else 'Turbo A off')
-
     def auto_save_toggled(self):
         self.write_app_state(auto_save=self.auto_save.get())
         if self.auto_save.get() and self.follow_newest_save() and self.tracker:
@@ -2596,8 +2564,6 @@ class Application(PartiesPage):
             self.connection_status.set('Detection failed: ' + str(error))
         if self.tracker and self.save_path.get():
             self.refresh_tracker()
-        if self.turbo and self.turbo.last_hold:
-            self.turbo_status.set(self.turbo.status + ' — last: ' + self.turbo.last_hold)
         self._schedule_after(1000, self.tracker_tick)   # live memory: ~1 s; the save path is cheap to stat
 
     def refresh_tracker(self):
@@ -2853,7 +2819,7 @@ class Application(PartiesPage):
             values['auto_skip_cutscenes'] = self.options['auto_skip_cutscenes'].get()
         return values
 
-    def apply_full(self, values, enable=None):
+    def apply_full(self, values):
         values = rando_options.validate(values)
         for option in rando_options.OPTIONS:
             if option.name in self.full_vars:
@@ -2861,21 +2827,7 @@ class Application(PartiesPage):
                 variable.set(values[option.name])
                 if option.kind == 'choice':
                     variable.display.set(variable.labels[[v for v, _, _ in option.values].index(values[option.name])])
-        if enable is not None:
-            self.full_enabled.set(enable)
-            self.full_toggled()
         self.update_presets()
-
-    def full_toggled(self):
-        if self.full_enabled.get():
-            self.options['randomize_chests'].set(False)
-            self.status.set('Settings applied. You can generate your game.')
-        else:
-            for variable in self.categories.values():
-                variable.set(False)
-            self.categories['world_chests'].set(True)
-            self.status.set('Legacy settings loaded. Choose a preset to create a new full game.')
-        self.update_category_states()
 
     def import_ap_yaml(self):
         name = filedialog.askopenfilename(title='Import Archipelago YAML', filetypes=[('Archipelago YAML', '*.yaml *.yml')], parent=getattr(self, 'root', None))
@@ -2887,7 +2839,7 @@ class Application(PartiesPage):
                 self.options['skip_chest_cutscenes'].set(supported['fast_chests'])
                 if 'auto_skip_cutscenes' in supported:
                     self.options['auto_skip_cutscenes'].set(supported['auto_skip_cutscenes'])
-                self.apply_full(supported, enable=True)
+                self.apply_full(supported)
                 if ignored:
                     self.show_notice('info', 'YAML imported. Some values were ignored or replaced by the supported value',
                                      '• ' + '\n• '.join(ignored))
@@ -2910,8 +2862,6 @@ class Application(PartiesPage):
     def export_multiworld_yaml(self):
         from oot_rando.archipelago import bridge
         try:
-            if not self.full_enabled.get():
-                raise ValueError('Enable the full randomizer: the multiworld uses its options.')
             values = self.full_values()
             player = simpledialog.askstring('Multiworld YAML', 'Your player name in the multiworld (16 characters):',
                                             parent=self.root)
@@ -2999,17 +2949,12 @@ class Application(PartiesPage):
         auto.trace_add('write', from_fields)
 
     def get_settings(self, *, for_preset=False):
-        full = self.full_values() if self.full_enabled.get() else None
+        full = self.full_values()
         options = {n: v.get() for n, v in self.options.items()}
-        categories = {n: v.get() for n, v in self.categories.items()}
-        if full is not None:
-            options['randomize_chests'] = False
-            categories = dict.fromkeys(categories, False)  # carried by the complete-mode options
-        # Rupee Mania belongs to the complete mode (its controls are on those pages).
-        economy = self.economy_preset.get() if full is not None else DEFAULT_ECONOMY_PRESET
+        options['randomize_chests'] = False
+        categories = dict.fromkeys(self.categories, False)  # carried by the complete-mode options
+        economy = self.economy_preset.get()
         return Settings(seed='Settings preset' if for_preset else self.seed.get(),
-                        pool=[n for n, v in self.pool.items() if v.get()],
-                        excluded_checks=[n for n, v in self.excluded.items() if v.get()],
                         categories=categories, full=full, economy_preset=economy,
                         custom_rupee_replacements=(
                             self.rupee_custom_panel.get_settings()
@@ -3042,16 +2987,12 @@ class Application(PartiesPage):
             settings.skip_chest_cutscenes or bool((settings.full or {}).get('fast_chests')))
         self.options['auto_skip_cutscenes'].set(
             settings.auto_skip_cutscenes or bool((settings.full or {}).get('auto_skip_cutscenes')))
-        for name, variable in self.pool.items():
-            variable.set(name in settings.pool and name.startswith('TBox_Rupee_'))
-        for name, variable in self.excluded.items():
-            variable.set(name in settings.excluded_checks)
         for name, variable in self.categories.items():
             variable.set(settings.categories.get(name, False) and name in SAFE_CATEGORIES)
         if settings.full is not None:
-            self.apply_full(settings.full, enable=True)
+            self.apply_full(settings.full)
         else:
-            self.full_enabled.set(False)
+            self.apply_full(rando_options.defaults())
             self.update_category_states()
 
     def copy_seed_string(self):
@@ -3151,89 +3092,8 @@ class Application(PartiesPage):
         except Exception as error:
             self.error(error)
 
-    def regenerate(self):
-        """Generate the installed seed again with this version: same name, same settings."""
-        try:
-            settings = self.regen_settings
-            if settings is None or self.artifact is None:
-                raise ValueError("This seed is already up to date.")
-            settings.validate_supported()
-            nup = Path(self.nup.get())
-            if not nup.is_file():
-                raise ValueError("Select the local NUP file.")
-            if self._using_real_generator():
-                from oot_rando.randomizer.mods_folder import validate_nup_file
-                validate_nup_file(nup)
-            mods = validate_mod_directory(self.artifact.parent)
-            # The banner on Home said why and what changes: the click is the answer.
-            self.generate_party(nup, mods, settings, continuing=self.party_context)
-        except Exception as error:
-            self.error(error)
-
     def start_generation(self, nup, mods, settings):
         self.generate_party(nup, mods, settings)
-
-    def offer_save_migration(self, manifest, previous=None):
-        """Offer to give the saves of this seed the start values they never received.
-
-        A fix written by the new-game opening only reaches games started after it. Saves
-        of this seed (or of the one it regenerates) are listed; nothing is written unless
-        the player agrees, and each save is backed up first (randomizer/save_patch.py)."""
-        from oot_rando.randomizer import save_patch
-        try:
-            from oot_rando.tracker.auto_tracker import resolve_party_save_root
-            party_saves = None
-            if self.party_context:
-                rec_saves = Path(self.party_context["saves"])
-                party_saves = (
-                    rec_saves
-                    if rec_saves.is_dir()
-                    else resolve_party_save_root(rec_saves, mods=self.party_context.get("mods"))
-                )
-            paths = (list(party_saves.glob("slot_*/progress.sav")) if party_saves is not None
-                     else find_save_slots(self.hookshot_root(), TITLE, self.mods.get() or None))
-            candidates = save_patch.migration_candidates(paths, manifest, previous)
-        except Exception as error:   # never block the installation on a save scan
-            self.show_notice('warn', 'The saves of this seed were not checked', str(error))
-            return
-        if not candidates:
-            return
-        names = sorted({name for _, changed in candidates for name in changed})
-        listing = '\n'.join('• ' + str(path) for path, _ in candidates[:6])
-        if len(candidates) > 6:
-            listing += f'\n• … and {len(candidates) - 6} more'
-        self.show_notice(
-            'warn', f'{len(candidates)} save(s) of this seed miss fixes of this version',
-            f'They were started before these fixes and miss {len(names)} start value(s) ('
-            + ', '.join(names[:4]) + (', …' if len(names) > 4 else '') + ').\n' + listing
-            + '\nClose the game first. Each save is backed up next to it (progress.sav'
-            + save_patch.BACKUP_SUFFIX + '<date>) and only flags it already holds are changed.',
-            [('Update the saves', lambda: self.migrate_saves(manifest, previous, candidates)),
-             ('Not now', self.clear_notices)])
-
-    def migrate_saves(self, manifest, previous, candidates):
-        from oot_rando.randomizer import save_patch
-        self.clear_notices()
-        markers = save_patch.migration_markers(manifest, previous)
-        values = save_patch.migration_values(manifest, previous)
-        done, failed = [], []
-        for path, _ in candidates:
-            try:
-                done.append(save_patch.patch_save(path, values, markers))
-            except save_patch.GameRunning as error:
-                failed.append(str(error))
-                break
-            except Exception as error:
-                failed.append(f'{path}: {error}')
-        text = f'{len(done)} save(s) updated.'
-        backups = [report['backup'] for report in done if report['backup']]
-        if backups:
-            text += '\nBackups:\n' + '\n'.join(backups)
-        if failed:
-            self.show_notice('warn', f'{len(done)} save(s) updated, {len(failed)} not',
-                             text.partition('\n')[2].strip() + '\n\nNot updated:\n' + '\n'.join(failed))
-        else:
-            self.notify(text.splitlines()[0] + ' A backup sits next to each one.')
 
     def use_artifact(self, directory):
         if self.busy:
@@ -3255,7 +3115,6 @@ class Application(PartiesPage):
                             f'{coverage["changed_instances"]} physical variants; vanilla progression.')
         # The New seed form is left alone: it starts on the Classic preset, unchanged, instead of
         # showing the loaded seed's settings as changes (a seed string or settings file restores them).
-        self.regen_settings = regeneration_settings(manifest)
         if manifest.get('tracking', {}).get('new_save_required'):
             self.result.set(self.result.get() + '\nA new game is needed for automatic tracking.')
         self.seed_name = (manifest['settings']['seed'] or manifest['seed_id'][:12])[:28]
@@ -4051,7 +3910,6 @@ class Application(PartiesPage):
                             self.party_job_paused = False
                             if not self.restore_party():
                                 self.load_tracker()
-                                self.start_turbo()
                         self.error(payload)
                     else:
                         callback, value = payload
@@ -4174,13 +4032,6 @@ class Application(PartiesPage):
         if self.hotkey_thread_id:
             ctypes.windll.user32.PostThreadMessageW(self.hotkey_thread_id, 0x0012, 0, 0)
             self.hotkey_thread.join(timeout=1)
-        if self.turbo:
-            if (self.turbo.remapped and self.turbo.game_is_running() and not messagebox.askyesno(
-                    'Game running',
-                    'Turbo A plays the A button for the game. Closing now leaves A without effect until '
-                    'the game is restarted. Close anyway?')):
-                return False
-            self.turbo.stop()
         if self.ap_client:
             self.ap_client.stop()
         self.save_extra_emulators()

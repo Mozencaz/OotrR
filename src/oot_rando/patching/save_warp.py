@@ -1,4 +1,4 @@
-"""Save warp, as on the N64: a "Save Warp" button in the pause menu's System tab saves,
+"""Save warp for the 2026 Switch 2 remake: a "Save Warp" button in the pause menu's System tab saves,
 then sends Link to the dungeon entrance, else to Link's house (child) or the Temple of
 Time (adult).
 

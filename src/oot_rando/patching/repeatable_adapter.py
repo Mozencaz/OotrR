@@ -435,32 +435,23 @@ def instrument_shop_ai(raw, flag, filename, shop_event_raw, also_set=()):
     native['Plugs'] = {'Generic': [{'Node Index': sold_out, 'Name': 'Input', 'Unknown 1': 0, 'Unknown 2': 0}],
                        'Child': [{'Node Index': hidden_index, 'Name': 'True'},
                                  {'Node Index': sequence_index, 'Name': 'False'}]}
-    # Non-blocking shop toasts (Dm_SY_ShopGet) hide the shelf via EventTriggerUnvisibleItemAtShop
-    # (message 1920073731) without running Rotate_GetDemo, and DisplayShop always ends completed
-    # purchases with EventTriggerShopItemGetDemoEnd (message 1920073730): mark the check bought on both.
+    # Non-blocking shop toasts (Dm_SY_ShopGet) skip Rotate_GetDemo (1920073732), while
+    # DisplayShop always sends EventTriggerShopItemGetDemoEnd (message 1920073733 = 0x72720005)
+    # exclusively to the single purchased shelf item after payment completes.
+    # Never hook 1920073730 (cursor preview/focus!) or 1920073731 (broadcast UnvisibleItemAtShop!).
     msg_selectors = [n for n in nodes if n['Node Type'] == 'Element_S32Selector'
-                     and any(p.get('Condition') == 1920073731 for p in n.get('Plugs', {}).get('Child', []))]
+                     and any(p.get('Condition') == 1920073733 for p in n.get('Plugs', {}).get('Child', []))]
     if len(msg_selectors) != 1:
-        raise ValueError('Shop item AI: UnvisibleItemAtShop message branch ambiguous or missing.')
-    demo_end_plug = next((p for p in msg_selectors[0]['Plugs']['Child'] if p.get('Condition') == 1920073730), None)
+        raise ValueError('Shop item AI: GetDemoEnd message selector ambiguous or missing.')
+    demo_end_plug = next((p for p in msg_selectors[0]['Plugs']['Child'] if p.get('Condition') == 1920073733), None)
     if demo_end_plug is None or nodes[demo_end_plug['Node Index']]['Node Type'] != 'Element_Simultaneous':
         raise ValueError('Shop item AI: GetDemoEnd message branch ambiguous or missing.')
     demo_end_parent = nodes[demo_end_plug['Node Index']]
     demo_end_parent['Plugs']['Child'].insert(0, {'Node Index': setter_index, 'Name': ''})
-    unvis_plug = next(p for p in msg_selectors[0]['Plugs']['Child'] if p.get('Condition') == 1920073731)
-    unvis_target = unvis_plug['Node Index']
-    unvis_sim_index = len(nodes)
-    unvis_sim = copy.deepcopy(parents[0])
-    unvis_sim.update({'Node Index': unvis_sim_index, 'GUID': stable_guid(flag + '/unvisible-bought'),
-                      'Queries': [], 'Attachments': [], 'Flags': [], 'XLink Actions': [],
-                      'Plugs': {'Child': [{'Node Index': unvis_target, 'Name': ''},
-                                          {'Node Index': setter_index, 'Name': ''}]}})
-    unvis_plug['Node Index'] = unvis_sim_index
-    nodes.append(unvis_sim)
     for extra in also_set:
         extra_idx = len(nodes)
         nodes.append(_flag_setter(extra_idx, extra, stable_guid(flag + '/also/' + extra)))
-        for parent in (*parents, demo_end_parent, unvis_sim):
+        for parent in (*parents, demo_end_parent):
             parent['Plugs']['Child'].append({'Node Index': extra_idx, 'Name': ''})
     document['Filename'] = filename
     binary = build(document)
@@ -712,6 +703,11 @@ def vanilla_drop_files(record, read_pack):
         return {}, None   # a named table: "None" drops nothing, as deleting the pickup does
     source = read_pack(vanilla['source'])
     if source is None:
+        return {}, None
+    from oot_rando.patching import bug_drops
+    if bug_drops.native_bug_tables(source, vanilla['source'], vanilla.get('drop_actor'),
+                                   vanilla.get('drop_table')) is not None:
+        # The source already drops its insect; do not produce another on re-entry.
         return {}, None
     ref = resolve_components(source, vanilla['source'], byml_codec).get('DropRef')
     if not isinstance(ref, str) or pack_path(ref) not in source or DROP_BLACKBOARD not in source:

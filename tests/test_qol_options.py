@@ -4,7 +4,6 @@ import tempfile
 from pathlib import Path
 import tkinter as tk
 import unittest
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import _src_path  # noqa: F401
@@ -20,7 +19,6 @@ from oot_rando.gui.randomizer_gui import (
 from oot_rando.logic import rando_options
 from oot_rando.randomizer.randomizer_core import Settings
 from oot_rando.randomizer import settings_string
-from oot_rando.tracker.turbo_a import ATurbo
 
 
 class QolOptionsTests(unittest.TestCase):
@@ -38,11 +36,9 @@ class QolOptionsTests(unittest.TestCase):
             for name, option in GAME_CHOICE_OPTIONS.items()
         }
         self.app.options = {name: tk.BooleanVar(self.tcl, True) for name, _ in OPTIONS}
-        self.app.options['randomize_chests'].set(False)
-        self.app.full_enabled = tk.BooleanVar(self.tcl, False)
         self.app.full_vars = {option.name: tk.BooleanVar(self.tcl, option.default)
                               for option in rando_options.OPTIONS if option.kind == 'bool'}
-        self.app.pool, self.app.excluded, self.app.categories = {}, {}, {}
+        self.app.categories = {}
         self.app.update_category_states = Mock()
         self.app.economy_preset = tk.StringVar(self.tcl, 'vanilla')
         self.app.economy_display = tk.StringVar(self.tcl, 'Vanilla')
@@ -71,11 +67,6 @@ class QolOptionsTests(unittest.TestCase):
         self.app.apply_settings(Settings('custom', randomize_chests=False, economy_preset='custom',
                                          full=full, custom_rupee_replacements=values))
         self.app.rupee_custom_panel.apply_settings.assert_called_once_with(values)
-        # Without the complete mode, Rupee Mania is left out.
-        self.app.full_enabled.set(False)
-        self.app.options['open_forest'].set(True)
-        self.assertEqual(self.app.get_settings().economy_preset, 'vanilla')
-        self.app.full_enabled.set(True)
         self.app.full_values = Mock(return_value=full)
         self.assertEqual(self.app.get_settings().custom_rupee_replacements, values)
         for preset in ('vanilla', 'gold_rush'):
@@ -118,16 +109,10 @@ class QolOptionsTests(unittest.TestCase):
             self.app.options['skip_chest_cutscenes'].set(enabled)
             self.assertEqual(self.app.full_values()['fast_chests'], enabled)
 
-    def test_turbo_toggle_persists_without_stopping_input_forwarding(self):
-        self.app.turbo_enabled = tk.BooleanVar(self.tcl, False)
-        self.app.turbo_status = tk.StringVar(self.tcl)
-        self.app.turbo = SimpleNamespace(enabled=True, running=True, stop=Mock())
-        self.app.write_app_state = Mock()
-        self.app.turbo_toggled()
-        self.app.write_app_state.assert_called_once_with(turbo_a=False)
-        self.assertFalse(self.app.turbo.enabled)
-        self.assertTrue(self.app.turbo.status.startswith('Turbo A off'))
-        self.app.turbo.stop.assert_not_called()
+    def test_turbo_a_ui_option_is_removed(self):
+        self.assertFalse(hasattr(Application, 'start_turbo'))
+        self.assertFalse(hasattr(Application, 'turbo_toggled'))
+        self.assertFalse(hasattr(Application, 'heal_legacy_turbo_binds'))
 
     def test_yaml_import_updates_shared_chest_control_both_ways(self):
         self.app.apply_full = Mock()
@@ -141,16 +126,6 @@ class QolOptionsTests(unittest.TestCase):
                     self.app.import_ap_yaml()
                 self.assertEqual(self.app.options['skip_chest_cutscenes'].get(), enabled)
                 self.assertEqual(self.app.full_values()['fast_chests'], enabled)
-
-    def test_disabling_turbo_during_hold_preserves_held_a_and_release(self):
-        turbo = ATurbo()
-        turbo.step(True, False, 0.0, event=True)
-        # At 0.36 repetition normally releases A between taps.
-        self.assertFalse(turbo.step(True, False, 0.36, event=True))
-        self.assertTrue(turbo.step(True, False, 0.37, event=True, enabled=False))
-        self.assertTrue(turbo.step(True, False, 0.46, event=True, enabled=False))
-        self.assertFalse(turbo.step(False, False, 0.47, event=True, enabled=False))
-
 
     def test_game_choice_options_keys_in_copy(self):
         from oot_rando.gui.randomizer_gui import GAME_OPTION_COPY

@@ -1,5 +1,5 @@
 // Headless positioned Item-Icon Toast Overlay for Longshot 4.0.0.
-// All HUD cards, tracker windows, radar, and Turbo-A live in ImpShot's own custom Qt overlay.
+// All tracker windows and radar live in the randomizer's custom Qt overlay.
 
 import settings, { changed } from "longshot/settings";
 import type { HudRegion, Mounted } from "longshot/ui";

@@ -122,8 +122,8 @@ class LongshotChannelAndMigrationTests(unittest.TestCase):
             # Activating a new party on v3.2.0 must succeed even when outgoing v3.1.1/mods is gone
             seed2 = base / "tmp_seed2"
             _make_fake_seed(seed2, "newpartyseed")
-            p2 = lib.create("NewParty", seed2, v320 / "mods", saves)
             with mock.patch.object(lib, "_closed"):
+                p2 = lib.create("NewParty", seed2, v320 / "mods", saves)
                 lib.activate(p2["id"])
             self.assertEqual(lib.active_id, p2["id"])
 

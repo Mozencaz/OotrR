@@ -399,6 +399,59 @@ class Integration(unittest.TestCase):
         self.assertIn(fairy, locked['unreachable'])
         self.assertNotIn(fairy, locked['spheres'])
 
+    def test_starting_swords_gerudo_card_and_shuffle_lock_helpers(self):
+        from oot_rando.patching import special_item_shuffle
+        from oot_rando.randomizer.randomizer_core import starting_pouch_items
+
+        for item_name in ('Kokiri Sword', 'Master Sword', 'Biggoron Sword', 'Gerudo Membership Card'):
+            self.assertIn(item_name, rando_options.STARTABLE_ITEMS)
+
+        # Starting with all 3 swords + Gerudo Card locks their shuffle options False and never leaks Plentiful duplicates
+        vals = dict(
+            rando_options.preset('everything'),
+            item_pool_value='plentiful',
+            start_inventory_from_pool={
+                'Kokiri Sword': 1,
+                'Master Sword': 1,
+                'Biggoron Sword': 1,
+                'Gerudo Membership Card': 1,
+            },
+        )
+        saved = rando_options.reconcile_starting_item_locks(vals)
+        for opt_name in ('shuffle_kokiri_sword', 'shuffle_master_sword', 'shuffle_biggoron_sword', 'shuffle_gerudo_card'):
+            self.assertFalse(vals[opt_name])
+            self.assertTrue(saved[opt_name])
+            self.assertIn(opt_name, rando_options.starting_item_locked_options(vals))
+
+        result = self.plan(vals, seed='start-swords-card-plentiful', with_extra=True)
+        placed_items = {p['item'] for p in result['placements']}
+        for item_name in ('Kokiri Sword', 'Master Sword', 'Biggoron Sword', 'Gerudo Membership Card'):
+            self.assertNotIn(item_name, placed_items)
+
+        # Master Sword starting item maps to Weapon_Sword_Master once (even with adult start) and patches era change flow
+        pouch_adult = starting_pouch_items({
+            'starting': result['starting'],
+            'options': dict(vals, starting_age='adult'),
+        })
+        self.assertEqual(pouch_adult.count('Weapon_Sword_Master'), 1)
+        self.assertIn('Item_Token_Gerudo', pouch_adult)
+        self.assertEqual(special_item_shuffle.flow_paths(vals), (special_item_shuffle.FLOWS[2],))
+
+        # Removing starting items restores saved shuffle options; all 9 rewards / all 12 songs also lock their group shuffles
+        vals['start_inventory_from_pool'] = {}
+        saved = rando_options.reconcile_starting_item_locks(vals, pre_locks=saved)
+        self.assertEqual(saved, {})
+        for opt_name in ('shuffle_kokiri_sword', 'shuffle_master_sword', 'shuffle_biggoron_sword', 'shuffle_gerudo_card'):
+            self.assertTrue(vals[opt_name])
+
+        all_rewards_songs = {
+            it: 1 for it in (rando_options.ALL_DUNGEON_REWARD_ITEMS + rando_options.ALL_SONG_ITEMS)
+        }
+        vals['start_inventory_from_pool'] = all_rewards_songs
+        rando_options.reconcile_starting_item_locks(vals)
+        self.assertEqual(vals['shuffle_boss_rewards'], 'vanilla')
+        self.assertEqual(vals['shuffle_song_items'], 'song')
+
 
 class KeyRingChoiceTests(unittest.TestCase):
     def test_folders(self):

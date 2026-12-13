@@ -18,7 +18,7 @@ from oot_rando.randomizer.randomizer_core import (
     GENERATOR_VERSION,
     ADAPTER_VERSION,
 )
-from oot_rando.randomizer.save_patch import running_game
+from oot_rando.system import running_game
 
 
 def _make_seed(parent: Path, seed_name: str, extra_files=()):

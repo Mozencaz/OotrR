@@ -1,12 +1,14 @@
 """End-to-end integration tests for unified non-blocking HUD item toasts."""
 import _src_path  # noqa: F401
 import os
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 
 from oot_rando.catalog.traps import ALL_TRAPPED, trap_item
 from oot_rando.formats.evfl_tools import parse_flow
+from oot_rando.formats.save_file import FORMAT_VERSION, MAGIC, PROGRESS_TYPE_HASH
 from oot_rando.patching import (
     bow_gated_arrows,
     fake_traps,
@@ -18,8 +20,24 @@ from oot_rando.patching import (
     story_fixes,
 )
 from oot_rando.patching.event_info import reachable
+from oot_rando.patching.soul_adapter import murmur3
 
 NUP = os.environ.get('OOT_NUP')
+
+
+def progress(bools, integers=()):
+    """Minimal valid progress.sav: table 0 booleans (name -> 0/1), table 2 integers."""
+    records = {0: [(murmur3(name), value) for name, value in bools.items()],
+               2: [(murmur3(name), value) for name, value in integers],
+               32: [(PROGRESS_TYPE_HASH, None)]}
+    table_end = 32 + 8 * (33 + sum(map(len, records.values())))
+    records[32] = [(PROGRESS_TYPE_HASH, table_end)]
+    header = struct.pack('<III', MAGIC, FORMAT_VERSION, table_end) + bytes(20)
+    table = b''
+    for typ in range(33):
+        table += struct.pack('<II', 0, typ)
+        table += b''.join(struct.pack('<II', key, value) for key, value in records.get(typ, ()))
+    return header + table + struct.pack('<Q', 7) + bytes(8)
 
 
 @unittest.skipUnless(NUP, 'OOT_NUP absent')
@@ -156,11 +174,9 @@ class ItemToastsIntegrationTests(unittest.TestCase):
                 self.assertTrue(rep['big_chest_event_setting'])
 
     def test_first_pickup_heart_magic_suppression_minor_actors_and_save_migration(self):
-        from test_save_patch import progress
         from oot_rando.formats import byml_codec
         from oot_rando.game.tracking_metadata import GAMEDATA
         from oot_rando.patching import game_defaults, repeatable_adapter
-        from oot_rando.randomizer import save_patch
 
         self.assertEqual(
             repeatable_adapter.MINOR_ACTORS,
@@ -192,27 +208,6 @@ class ItemToastsIntegrationTests(unittest.TestCase):
             ev_rows[item_toasts.BIG_CHEST_EVENT_ROW_ID]['EventSettingComponentList'],
             item_toasts.BIG_CHEST_EVENT_COMPONENT_LIST,
         )
-
-        # Save migration upgrades existing saves for toast-enabled seeds while leaving toast-disabled seeds untouched
-        marker = 'RandoSeed.' + ('d' * 64)
-        save_bytes = progress({
-            marker: 1,
-            **{name: 0 for name in item_toasts.FIRST_PICKUP_SUPPRESSED_FLAGS},
-        })
-        mf_on = {
-            'seed_id': 'd' * 64,
-            'app_version': '0.8.8-beta.1-tier4',
-            'saves_from': '0.8.8-beta.1-tier4',
-            'skips': {'item_toasts': {'mals': []}},
-        }
-        vals_on = save_patch.migration_values(mf_on)
-        _, changes_on, _ = save_patch.plan_patch(save_bytes, vals_on, [marker])
-        self.assertEqual(
-            sorted(name for name, _, _ in changes_on),
-            sorted(item_toasts.FIRST_PICKUP_SUPPRESSED_FLAGS),
-        )
-        mf_off = {'seed_id': 'd' * 64, 'app_version': '0.8.8-beta.1-tier4', 'skips': {}}
-        self.assertEqual(save_patch.migration_values(mf_off), {})
 
     def test_bow_gated_arrow_captions_and_bowless_smithy_forging(self):
         from oot_rando.catalog import forging

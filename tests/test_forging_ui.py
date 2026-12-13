@@ -183,7 +183,6 @@ class ForgingQtWidgetTests(unittest.TestCase):
             self.assertEqual(win.sidebar.order[idx_new + 1], "forging")
             self.assertIn("forging", win._pages)
         finally:
-            win._turbo_timer.stop()
             win.close()
 
 

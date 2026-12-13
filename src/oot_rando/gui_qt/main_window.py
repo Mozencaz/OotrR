@@ -40,7 +40,7 @@ from oot_rando.gui_qt.state import QtAppState, find_installed_seed_dir
 from oot_rando.gui_qt.theme_qt import FontsQt, Notice, Toast, build_shell_stylesheet, grouped_hash, install_wheel_guard
 from oot_rando.gui_qt.tracker_page_qt import TrackerPageQt
 from oot_rando.native_dialogs import open_in_file_manager
-from oot_rando.randomizer.artifact import MIN_REGENERATION_VERSION, read_artifact, regeneration_settings
+from oot_rando.randomizer.artifact import read_artifact
 
 
 class _QolInstallThread(QThread):
@@ -199,17 +199,11 @@ class RandomizerWindow(QMainWindow):
         self._pages: Dict[str, Tuple[QWidget, str, str]] = {}
         self._midna_window = None
         self._midna_theme_id = "mozencaz"
-        self._turbo: Any = None
         self._qol_worker: Optional[_QolInstallThread] = None
 
         self.state.mods_dir_changed.connect(self._on_mods_dir_changed)
         self.state.status_changed.connect(self._status_lbl.setText)
         self.state.busy_changed.connect(self._on_busy_changed)
-        self.state.turbo_toggled.connect(self._on_turbo_toggled)
-        self._turbo_timer = QTimer(self)
-        self._turbo_timer.setInterval(1500)
-        self._turbo_timer.timeout.connect(self._sync_turbo_status)
-        self._turbo_timer.start()
 
         self._wheel_guard = install_wheel_guard(self)
         self.toast = Toast(self, self.fonts)
@@ -218,7 +212,6 @@ class RandomizerWindow(QMainWindow):
         self._update_adventure_card()
         self.show_page("home")
         QTimer.singleShot(80, self._restore_last_artifact)
-        QTimer.singleShot(140, self._start_turbo)
 
     @staticmethod
     def _prefer_direct_game_binary(cand: Path) -> Path:
@@ -374,7 +367,6 @@ class RandomizerWindow(QMainWindow):
             on_navigate=self.show_page,
             on_open_seed=self._open_seed_folder_dialog,
             on_open_folder=self._open_current_folder,
-            on_regenerate=self._handle_regenerate,
             on_see_available=lambda: (self.tracker_page.set_filter("available"), self.show_page("tracker")),
             parent=self.stack,
         )
@@ -789,7 +781,6 @@ class RandomizerWindow(QMainWindow):
         self.state.artifact_manifest = dict(manifest)
         seed_txt = str(manifest.get("settings", {}).get("seed") or str(manifest.get("seed_id", ""))[:12])
         self.state.seed_name = seed_txt[:28]
-        self.state.regen_settings = regeneration_settings(manifest)
 
         chip_text = str(party["name"]) if party else ("Seed  " + self.state.seed_name)
         self._seed_chip.setText(chip_text)
@@ -904,159 +895,11 @@ class RandomizerWindow(QMainWindow):
         self.state.status_changed.emit("Quality-of-life installation failed.")
         QMessageBox.warning(self, "Quality of life", message)
 
-    def _handle_regenerate(self) -> None:
-        settings = self.state.regen_settings
-        if settings is None or self.state.artifact is None:
-            QMessageBox.information(self, "Regenerate seed", "This seed is already up to date.")
-            return
-        try:
-            settings.validate_supported()
-            if not self.state.nup or not Path(self.state.nup).is_file():
-                raise ValueError("Select the local .nup file in Setup first.")
-            from oot_rando.randomizer.mods_folder import validate_mod_directory, validate_nup_file
-            validate_nup_file(Path(self.state.nup))
-            target_mods = self.state.party_context["mods"] if self.state.party_context else str(Path(self.state.artifact).parent)
-            validate_mod_directory(target_mods)
-        except Exception as exc:
-            QMessageBox.warning(self, "Regenerate seed", str(exc))
-            return
-
-        made_by = (self.state.artifact_manifest or {}).get("app_version")
-        if made_by is not None:
-            from oot_rando.versions import is_newer, version_key
-            if version_key(str(made_by)) is None or is_newer(MIN_REGENERATION_VERSION, str(made_by)):
-                QMessageBox.warning(
-                    self,
-                    "Regenerate seed",
-                    f"Seeds made prior to version {MIN_REGENERATION_VERSION} cannot be regenerated. Create a new seed instead.",
-                )
-                return
-        if made_by and str(made_by) == str(__version__):
-            reason = "Seed " + str(settings.seed) + " was made before recent randomizer fixes in version " + __version__ + ". "
-        else:
-            reason = "Seed " + str(settings.seed) + " was made by an older version of the randomizer. "
-        ans = QMessageBox.question(
-            self,
-            "Regenerate the seed",
-            reason
-            + "Generate it again with version " + __version__ + ", with the same name and settings?"
-            + chr(10) + chr(10)
-            + "A named updated party keeps a copy of your progress; the original party is preserved. "
-            "The new version may place items differently: a new game may be needed.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        if ans != QMessageBox.StandardButton.Yes:
-            return
-
-        suggested_party = ""
-        if self.state.party_context and self.state.party_context.get("name"):
-            from oot_rando.randomizer.randomizer_core import PATCH_REVISION
-            base_name = str(self.state.party_context["name"])
-            ver_tag = " (" + __version__ + ")"
-            cand = (base_name + ver_tag) if not base_name.endswith(ver_tag) else (base_name + f" (rev {PATCH_REVISION})")
-            pp = getattr(self, "parties_page", None)
-            lib = getattr(pp, "party_library", None)
-            list_fn = getattr(lib, "list", None)
-            existing = {str(p.get("name", "")).casefold() for p in (list_fn() if callable(list_fn) else [])}
-            if cand.casefold() in existing:
-                idx = 2
-                while f"{cand} #{idx}".casefold() in existing:
-                    idx += 1
-                cand = f"{cand} #{idx}"
-            suggested_party = cand[:100]
-        self._regen_prev_manifest = (
-            dict(self.state.artifact_manifest)
-            if isinstance(self.state.artifact_manifest, dict)
-            else None
-        )
-        self.show_page("newseed")
-        self.new_seed_page.start_regeneration(
-            settings, suggested_party_name=suggested_party
-        )
-
-    regenerate_current_seed = _handle_regenerate
-
-    def _offer_save_migration(self, manifest: dict, previous: Optional[dict] = None) -> None:
-        from oot_rando.patching.randomize_kokiri import TITLE
-        from oot_rando.randomizer import save_patch
-        from oot_rando.tracker.auto_tracker import find_save_slots, resolve_party_save_root
-
-        try:
-            party_saves = None
-            if self.state.party_context and self.state.party_context.get("saves"):
-                rec_saves = Path(self.state.party_context["saves"])
-                party_saves = (
-                    rec_saves
-                    if rec_saves.is_dir()
-                    else resolve_party_save_root(rec_saves, mods=self.state.party_context.get("mods"))
-                )
-            paths = (
-                list(party_saves.glob("slot_*/progress.sav"))
-                if party_saves is not None
-                else list(find_save_slots(self.state.hookshot_root(), TITLE, self.state.mods or None))
-            )
-            candidates = save_patch.migration_candidates(paths, manifest, previous)
-        except Exception as exc:
-            self._status_lbl.setText("Saves not checked: " + str(exc))
-            return
-        if not candidates:
-            return
-
-        names = sorted({name for _, changed in candidates for name in changed})
-        listing = chr(10).join("• " + str(path) for path, _ in candidates[:6])
-        if len(candidates) > 6:
-            listing = listing + chr(10) + "• … and " + str(len(candidates) - 6) + " more"
-        preview_names = ", ".join(names[:4]) + (", …" if len(names) > 4 else "")
-        prompt = (
-            str(len(candidates)) + " save(s) of this seed were started before some fixes of this version and miss "
-            + str(len(names)) + " start value(s) (" + preview_names + ")."
-            + chr(10) + chr(10) + listing + chr(10) + chr(10)
-            + "Update them now? Close the game first. Each save is backed up next to it (progress.sav"
-            + save_patch.BACKUP_SUFFIX + "<date>) and only flags it already holds are changed."
-        )
-        ans = QMessageBox.question(
-            self,
-            "Update the saves of this seed",
-            prompt,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        if ans != QMessageBox.StandardButton.Yes:
-            return
-
-        markers = save_patch.migration_markers(manifest, previous)
-        values = save_patch.migration_values(manifest, previous)
-        done, failed = [], []
-        for path, _ in candidates:
-            try:
-                done.append(save_patch.patch_save(path, values, markers))
-            except save_patch.GameRunning as exc:
-                failed.append(str(exc))
-                break
-            except Exception as exc:
-                failed.append(str(path) + ": " + str(exc))
-        text = str(len(done)) + " save(s) updated."
-        backups = [str(r["backup"]) for r in done if r.get("backup")]
-        if backups:
-            text = text + chr(10) + "Backups:" + chr(10) + chr(10).join(backups)
-        if failed:
-            text = text + chr(10) + chr(10) + "Not updated:" + chr(10) + chr(10).join(failed)
-            QMessageBox.warning(self, "Saves of this seed", text)
-        else:
-            QMessageBox.information(self, "Saves of this seed", text)
-        self._status_lbl.setText(text.splitlines()[0])
-
     def _pause_party_services(self) -> None:
         try:
             self.multiworld_page.stop_client()
         except Exception:
             pass
-        if self._turbo is not None:
-            try:
-                self._turbo.stop()
-            except Exception:
-                pass
 
     def _clear_midna_vanilla_mode_if_unmounted(self) -> None:
         if self._midna_window is not None:
@@ -1070,23 +913,7 @@ class RandomizerWindow(QMainWindow):
             pass
 
     def _on_seed_generated(self, installed_dir: str) -> None:
-        prev_manifest = getattr(self, "_regen_prev_manifest", None)
-        self._regen_prev_manifest = None
-        has_art = (
-            self.state.artifact
-            and (Path(self.state.artifact) / "manifest.json").is_file()
-        )
-        if prev_manifest is None and has_art:
-            try:
-                prev_manifest, _ = read_artifact(self.state.artifact)
-            except Exception:
-                prev_manifest = None
         self.use_artifact(Path(installed_dir))
-        try:
-            new_manifest, _ = read_artifact(Path(installed_dir))
-            self._offer_save_migration(new_manifest, previous=prev_manifest)
-        except Exception:
-            pass
         if self._midna_window is not None and self.state.mods:
             try:
                 self._midna_window.cfg.sync_from_randomizer(self.state.mods, persist=True)
@@ -1100,22 +927,9 @@ class RandomizerWindow(QMainWindow):
         self.show_page("home")
 
     def _on_party_generated(self, party: dict, seed_dir: str, note: str) -> None:
-        prev_manifest = getattr(self, "_regen_prev_manifest", None)
-        self._regen_prev_manifest = None
-        if prev_manifest is None and isinstance(self.state.artifact_manifest, dict):
-            prev_manifest = dict(self.state.artifact_manifest)
         self.parties_page.last_switch_note = note
         self.parties_page.render_parties()
         self._on_party_activated(party, seed_dir)
-        try:
-            new_manifest = (
-                dict(self.state.artifact_manifest)
-                if isinstance(self.state.artifact_manifest, dict)
-                else read_artifact(Path(seed_dir))[0]
-            )
-            self._offer_save_migration(new_manifest, previous=prev_manifest)
-        except Exception:
-            pass
         self.show_page("parties")
         msg = "Party installed: " + str(party.get("name", "")) + chr(10) + chr(10) + "Start a new save in the game."
         if note:
@@ -1127,7 +941,6 @@ class RandomizerWindow(QMainWindow):
         self.state.artifact = None
         self.state.artifact_manifest = None
         self.state.seed_name = ""
-        self.state.regen_settings = None
         self.state.tracker = None
         self.state.tracker_counts = {}
         self.state.current_checks = []
@@ -1150,7 +963,6 @@ class RandomizerWindow(QMainWindow):
 
     def _on_party_activated(self, party: dict, seed_dir: str) -> None:
         self.use_artifact(Path(seed_dir), party=party)
-        self._start_turbo()
         note = getattr(self.parties_page, "last_switch_note", "") or ""
         if note:
             self._status_lbl.setText("Active party: " + str(party.get("name", "")) + ". " + note)
@@ -1184,57 +996,7 @@ class RandomizerWindow(QMainWindow):
                 return cand
         return mp.parent if mp.name.lower() == "mods" else None
 
-    def _start_turbo(self) -> None:
-        from oot_rando.tracker import turbo_a
-        if self._turbo is not None:
-            try:
-                self._turbo.stop()
-            except Exception:
-                pass
-        root = self._port_root_dir()
-        from PySide6.QtGui import QGuiApplication as _QGuiApp
-        self._turbo = turbo_a.TurboA(root or "")
-        gapp = _QGuiApp.instance()
-        fw = _QGuiApp.focusWindow() if gapp is not None else None
-        self._turbo.ui_window_active = bool(fw is not None and fw.title() != "OoT Randomizer HUD")
-        if gapp is not None and not getattr(self, "_turbo_focus_hooked", False):
-            self._turbo_focus_hooked = True
-            gapp.focusWindowChanged.connect(self._on_app_focus_window_changed)
-        self._turbo.enabled = self.state.turbo_enabled
-        self._turbo.start()
-        self._sync_turbo_status()
-
-    def _on_turbo_toggled(self, enabled: bool) -> None:
-        if self._turbo is None:
-            self._start_turbo()
-            return
-        self._turbo.enabled = bool(enabled)
-        if self._turbo.running:
-            self._turbo.status = ("Turbo A on: hold A in a dialogue (events only)" if enabled else "Turbo A off") + "; press X to skip a cutscene"
-        else:
-            self._turbo.status = "Turbo A on" if enabled else "Turbo A off"
-        self._sync_turbo_status()
-
-    def _on_app_focus_window_changed(self, focus_win: Any = None) -> None:
-        if self._turbo is not None:
-            title = focus_win.title() if focus_win is not None else ""
-            self._turbo.ui_window_active = bool(focus_win is not None and title != "OoT Randomizer HUD")
-
-    def _sync_turbo_status(self) -> None:
-        if self._turbo is None:
-            return
-        from PySide6.QtGui import QGuiApplication as _QGuiApp
-        fw = _QGuiApp.focusWindow() if _QGuiApp.instance() is not None else None
-        self._turbo.ui_window_active = bool(fw is not None and fw.title() != "OoT Randomizer HUD")
-        txt = str(self._turbo.status or "")
-        if getattr(self._turbo, "last_hold", ""):
-            txt = txt + " — last: " + str(self._turbo.last_hold)
-        if txt != self.state.turbo_status:
-            self.state.turbo_status = txt
-            self.state.state_changed.emit()
-
     def _on_mods_dir_changed(self, new_mods: str) -> None:
-        self._start_turbo()
         if self._midna_window is not None:
             try:
                 if self._midna_window.cfg.sync_from_randomizer(new_mods, persist=True):
@@ -1329,20 +1091,6 @@ class RandomizerWindow(QMainWindow):
             )
             event.ignore()
             return
-        if self._turbo is not None:
-            if getattr(self._turbo, "remapped", False) and self._turbo.game_is_running():
-                ans = QMessageBox.question(
-                    self,
-                    "Turbo A active",
-                    "The game is still running with Turbo A active. Closing now disables Turbo A until you restart the game. Close anyway?",
-                )
-                if ans != QMessageBox.StandardButton.Yes:
-                    event.ignore()
-                    return
-            try:
-                self._turbo.stop()
-            except Exception:
-                pass
         self.tracker_page.close_overlays()
         self.multiworld_page.stop_client()
         for bg_worker in (

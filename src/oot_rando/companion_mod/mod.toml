@@ -10,6 +10,7 @@ runtime = "js"
 entry = "app/main.tsx"
 multiplayer = "all"
 permissions = [
+  "actors.read",
   "state.read",
   "items.read",
   "items.grant",
