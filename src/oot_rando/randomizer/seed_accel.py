@@ -43,6 +43,7 @@ import os
 from pathlib import Path
 import pickle
 import platform
+import signal
 import sys
 import threading
 from typing import Any, Callable
@@ -103,11 +104,12 @@ class SeedCpuTopology:
     logical_threads: int
     physical_cores: int
     ccd_count: int
-    primary_seq_cpus: tuple[int, ...]       # CCD0 (3D V-Cache) on AMD; P-Core primaries on Intel
+    primary_seq_cpus: tuple[int, ...]       # CCD0 physical primaries (3D V-Cache) on AMD; P-Core primaries on Intel
     ccd_worker_groups: tuple[tuple[int, ...], ...]  # Isolated per-CCD CPU sets (AMD) or ordered P/E core slots (Intel)
     recommended_proc_workers: int
     recommended_zstd_threads: int
-    use_coarse_ccd_batches: bool            # True on Multi-CCD AMD (Zero Infinity Fabric); False on shared-L3 Intel Hybrid
+    use_coarse_ccd_batches: bool            # True on Multi-CCD AMD (Zero Infinity Fabric); False on shared-L3 CPUs
+    all_allowed_cpus: tuple[int, ...] = ()  # Full OS-permitted logical CPU set across all CCDs / P+E cores
 
 
 _CACHED_TOPOLOGY: SeedCpuTopology | None = None
@@ -142,22 +144,16 @@ def _parse_cpu_list_str(spec: str) -> list[int]:
 def _detect_topology_linux(logical: int) -> SeedCpuTopology:
     model = platform.processor() or "Unknown CPU"
     vendor_id = ""
-    core_pairs: set[tuple[str, str]] = set()
-    phys_id = "0"
     if Path("/proc/cpuinfo").is_file():
         with contextlib.suppress(OSError):
             for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace").splitlines():
                 if ":" not in line:
                     continue
                 k, v = [x.strip() for x in line.split(":", 1)]
-                if k == "vendor_id" and v:
+                if k == "vendor_id" and v and not vendor_id:
                     vendor_id = v
-                elif k in ("model name", "Processor") and v:
+                elif k in ("model name", "Processor") and v and model in ("", "Unknown CPU", "x86_64", "aarch64"):
                     model = v
-                elif k == "physical id":
-                    phys_id = v
-                elif k == "core id":
-                    core_pairs.add((phys_id, v))
 
     allowed: set[int]
     if hasattr(os, "sched_getaffinity"):
@@ -167,21 +163,23 @@ def _detect_topology_linux(logical: int) -> SeedCpuTopology:
             allowed = set(range(logical))
     else:
         allowed = set(range(logical))
+    if not allowed:
+        allowed = set(range(max(1, logical)))
 
     up_m = (vendor_id + " " + model).upper()
     vendor = "amd" if ("AMD" in up_m or "AUTHENTICAMD" in up_m or "RYZEN" in up_m) else (
         "intel" if ("INTEL" in up_m or "GENUINEINTEL" in up_m) else "other"
     )
 
-    # Probe L3 domains, core_id (physical vs SMT), max frequency, and Intel PMU cpu_core list
+    # Probe L3 domains, (pkg_id, core_id) physical vs SMT, max frequency, and Intel PMU cpu_core list
     pcore_pmu_set: set[int] = set()
     if Path("/sys/devices/cpu_core/cpus").is_file():
         with contextlib.suppress(OSError):
             pcore_pmu_set = set(_parse_cpu_list_str(Path("/sys/devices/cpu_core/cpus").read_text()))
 
-    l3_groups: dict[str, tuple[int, list[tuple[int, int, int]]]] = {}
-    core_thread_counts: dict[int, int] = defaultdict(int)
-    cpu_records: list[tuple[int, int, int, int, str]] = []  # (cpu, core_id, max_khz, l3_kb, l3_key)
+    l3_groups: dict[str, tuple[int, list[tuple[int, tuple[int, int], int]]]] = {}
+    core_thread_counts: dict[tuple[int, int], int] = defaultdict(int)
+    cpu_records: list[tuple[int, tuple[int, int], int, int, str]] = []
 
     sys_root = Path("/sys/devices/system/cpu")
     if sys_root.is_dir():
@@ -192,10 +190,14 @@ def _detect_topology_linux(logical: int) -> SeedCpuTopology:
             cid = int(suf)
             if cid not in allowed:
                 continue
+            pkg_id = 0
             core_id = cid
             with contextlib.suppress(OSError, ValueError):
+                pkg_id = int((cdir / "topology" / "physical_package_id").read_text().strip())
+            with contextlib.suppress(OSError, ValueError):
                 core_id = int((cdir / "topology" / "core_id").read_text().strip())
-            core_thread_counts[core_id] += 1
+            core_key = (pkg_id, core_id)
+            core_thread_counts[core_key] += 1
             max_khz = 0
             for fp in ("cpuinfo_max_freq", "scaling_max_freq"):
                 f_p = cdir / "cpufreq" / fp
@@ -205,23 +207,26 @@ def _detect_topology_linux(logical: int) -> SeedCpuTopology:
                         if max_khz > 0:
                             break
             l3_kb = 0
-            l3_key = "all"
+            l3_key = f"pkg{pkg_id}"
             cache_dir = cdir / "cache"
             if cache_dir.is_dir():
                 for idx_dir in sorted(cache_dir.glob("index*")):
                     with contextlib.suppress(OSError):
                         if (idx_dir / "level").read_text().strip() == "3":
                             l3_kb = _parse_size_kb((idx_dir / "size").read_text())
-                            l3_key = (idx_dir / "shared_cpu_list").read_text().strip() or "all"
+                            shared_s = (idx_dir / "shared_cpu_list").read_text().strip() or "all"
+                            l3_key = f"pkg{pkg_id}:{shared_s}"
                             break
-            cpu_records.append((cid, core_id, max_khz, l3_kb, l3_key))
+            cpu_records.append((cid, core_key, max_khz, l3_kb, l3_key))
             prev = l3_groups.get(l3_key)
             if prev is None:
-                l3_groups[l3_key] = (l3_kb, [(cid, core_id, max_khz)])
+                l3_groups[l3_key] = (l3_kb, [(cid, core_key, max_khz)])
             else:
-                prev[1].append((cid, core_id, max_khz))
+                prev[1].append((cid, core_key, max_khz))
 
-    phys = len(core_pairs) or len(core_thread_counts) or max(1, logical // 2)
+    all_allowed = tuple(sorted(allowed))
+    phys = len(core_thread_counts) or max(1, len(all_allowed) // 2)
+    zstd_w = max(1, min(32, len(all_allowed)))
 
     if vendor == "amd" and l3_groups:
         # Sort CCDs by L3 cache size descending (96MB 3D V-Cache CCD0 ahead of 32MB CCD1!)
@@ -230,16 +235,18 @@ def _detect_topology_linux(logical: int) -> SeedCpuTopology:
             key=lambda item: (-item[0], -len(item[1]), min(x[0] for x in item[1])),
         )
         ccd_sets: list[tuple[int, ...]] = []
+        ccd_prims: list[tuple[int, ...]] = []
         for _kb, entries in sorted_ccds:
-            seen_c: set[int] = set()
+            seen_c: set[tuple[int, int]] = set()
             prim: list[int] = []
             smt: list[int] = []
-            for cid, core_id, _khz in sorted(entries, key=lambda x: x[0]):
-                if core_id not in seen_c:
-                    seen_c.add(core_id)
+            for cid, core_key, _khz in sorted(entries, key=lambda x: x[0]):
+                if core_key not in seen_c:
+                    seen_c.add(core_key)
                     prim.append(cid)
                 else:
                     smt.append(cid)
+            ccd_prims.append(tuple(prim))
             ccd_sets.append(tuple(prim + smt))
         is_x3d = "X3D" in up_m or any(kb >= 65536 for kb, _ in sorted_ccds)
         n_ccd = len(ccd_sets)
@@ -249,41 +256,42 @@ def _detect_topology_linux(logical: int) -> SeedCpuTopology:
             ekind = "amd_multi_ccd"
         else:
             ekind = "amd_single_ccd"
-        proc_w = max(2, min(16, phys))
-        zstd_w = max(2, min(24, len(allowed)))
+        proc_w = 1 if phys < 2 else min(16, phys)
+        ordered_all = tuple(c for grp in ccd_sets for c in grp) or all_allowed
         return SeedCpuTopology(
             vendor="amd",
             engine_kind=ekind,
             cpu_model=model,
-            logical_threads=logical,
+            logical_threads=len(all_allowed),
             physical_cores=phys,
             ccd_count=n_ccd,
-            primary_seq_cpus=ccd_sets[0],
+            primary_seq_cpus=ccd_prims[0] or ccd_sets[0],
             ccd_worker_groups=tuple(ccd_sets),
             recommended_proc_workers=proc_w,
             recommended_zstd_threads=zstd_w,
             use_coarse_ccd_batches=(n_ccd >= 2),
+            all_allowed_cpus=ordered_all,
         )
 
     if vendor == "intel" and cpu_records:
         max_freq_all = max((r[2] for r in cpu_records), default=0)
         has_smt_mix = len(set(core_thread_counts.values())) > 1
-        seen_c = set()
+        seen_c_intel: set[tuple[int, int]] = set()
         p_prim: list[int] = []
         e_prim: list[int] = []
         p_smt: list[int] = []
-        for cid, core_id, khz, _kb, _lkey in sorted(cpu_records, key=lambda x: (-x[2], x[0])):
+        for cid, core_key, khz, _kb, _lkey in sorted(cpu_records, key=lambda x: (-x[2], x[0])):
             is_p = (
                 (cid in pcore_pmu_set)
                 if pcore_pmu_set
                 else (
-                    (core_thread_counts[core_id] > 1)
+                    (core_thread_counts[core_key] > 1)
                     if has_smt_mix
                     else (max_freq_all == 0 or khz >= int(max_freq_all * 0.90))
                 )
             )
-            if core_id not in seen_c:
-                seen_c.add(core_id)
+            if core_key not in seen_c_intel:
+                seen_c_intel.add(core_key)
                 if is_p:
                     p_prim.append(cid)
                 else:
@@ -291,36 +299,204 @@ def _detect_topology_linux(logical: int) -> SeedCpuTopology:
             else:
                 p_smt.append(cid)
         is_hybrid = bool(p_prim and e_prim)
-        ordered_slots = tuple((c,) for c in (p_prim + e_prim + p_smt))
-        proc_w = max(2, min(16, len(p_prim) + len(e_prim)))
-        zstd_w = max(2, min(24, len(ordered_slots)))
+        ordered_cpus = tuple(p_prim + e_prim + p_smt) or all_allowed
+        ordered_slots = tuple((c,) for c in ordered_cpus)
+        total_phys_intel = len(p_prim) + len(e_prim)
+        proc_w = 1 if total_phys_intel < 2 else min(16, total_phys_intel)
         return SeedCpuTopology(
             vendor="intel",
             engine_kind="intel_hybrid" if is_hybrid else "intel_symmetric",
             cpu_model=model,
-            logical_threads=logical,
+            logical_threads=len(all_allowed),
             physical_cores=phys,
             ccd_count=max(1, len(l3_groups)),
-            primary_seq_cpus=tuple(p_prim or sorted(allowed)),
-            ccd_worker_groups=ordered_slots or (tuple(sorted(allowed)),),
+            primary_seq_cpus=tuple(p_prim) or all_allowed,
+            ccd_worker_groups=ordered_slots,
             recommended_proc_workers=proc_w,
             recommended_zstd_threads=zstd_w,
             use_coarse_ccd_batches=False,
+            all_allowed_cpus=ordered_cpus,
         )
 
-    all_t = tuple(sorted(allowed))
+    seen_u: set[tuple[int, int]] = set()
+    u_prim: list[int] = []
+    for cid, core_key, _khz, _kb, _lkey in sorted(cpu_records, key=lambda x: x[0]):
+        if core_key not in seen_u:
+            seen_u.add(core_key)
+            u_prim.append(cid)
     return SeedCpuTopology(
         vendor=vendor,
         engine_kind="universal_multicore",
         cpu_model=model,
-        logical_threads=logical,
+        logical_threads=len(all_allowed),
         physical_cores=phys,
         ccd_count=1,
-        primary_seq_cpus=all_t,
-        ccd_worker_groups=(all_t,),
-        recommended_proc_workers=max(2, min(12, phys)),
-        recommended_zstd_threads=max(2, min(16, logical)),
+        primary_seq_cpus=tuple(u_prim) or all_allowed,
+        ccd_worker_groups=(all_allowed,),
+        recommended_proc_workers=1 if phys < 2 else min(16, phys),
+        recommended_zstd_threads=zstd_w,
         use_coarse_ccd_batches=False,
+        all_allowed_cpus=all_allowed,
+    )
+
+
+def _parse_win64_proc_cache_buffers(
+    core_raw: bytes,
+    cache_raw: bytes,
+    proc_mask: int | None = None,
+) -> tuple[list[tuple[int, list[int]]], list[tuple[int, list[int]]]]:
+    """Parse Win64 ``SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX`` buffers for Group 0 cores & L3 caches.
+
+    Win64 ABI layout (8-byte header ``Relationship`` + ``Size``, followed by union at ``off + 8``):
+    - ``PROCESSOR_RELATIONSHIP`` (``Relationship == 0``):
+      ``Flags`` (+8), ``EfficiencyClass`` (+9), ``Reserved[20]`` (+10..30), ``GroupCount`` (+30..32),
+      ``GroupMask[0].Mask`` (``KAFFINITY`` uint64 at +32..40), ``GroupMask[0].Group`` (uint16 at +40..42).
+    - ``CACHE_RELATIONSHIP`` (``Relationship == 2``):
+      ``Level`` (+8), ``Associativity`` (+9), ``LineSize`` (+10..12), ``CacheSize`` (uint32 at +12..16),
+      ``Type`` (+16..20), ``Reserved[18]`` (+20..38), ``GroupCount`` (uint16 at +38..40),
+      ``GroupMasks[0].Mask`` (``KAFFINITY`` uint64 at +40..48), ``GroupMasks[0].Group`` (uint16 at +48..50).
+    """
+    core_records: list[tuple[int, list[int]]] = []
+    l3_records: list[tuple[int, list[int]]] = []
+
+    off = 0
+    while off + 8 <= len(core_raw):
+        rec_rel = int.from_bytes(core_raw[off : off + 4], "little")
+        rec_sz = int.from_bytes(core_raw[off + 4 : off + 8], "little")
+        if rec_sz <= 0 or off + rec_sz > len(core_raw):
+            break
+        if rec_rel == 0 and rec_sz >= 44:
+            eff_cls = core_raw[off + 9]
+            grp_cnt = max(1, int.from_bytes(core_raw[off + 30 : off + 32], "little"))
+            for gi in range(grp_cnt):
+                gm_off = off + 32 + gi * 16
+                if gm_off + 12 > off + rec_sz:
+                    break
+                grp = int.from_bytes(core_raw[gm_off + 8 : gm_off + 10], "little")
+                if grp != 0:
+                    continue
+                g_mask = int.from_bytes(core_raw[gm_off : gm_off + 8], "little")
+                if proc_mask:
+                    g_mask &= proc_mask
+                cpus = [b for b in range(64) if (g_mask >> b) & 1]
+                if cpus:
+                    core_records.append((eff_cls, cpus))
+        off += rec_sz
+
+    off = 0
+    while off + 8 <= len(cache_raw):
+        rec_rel = int.from_bytes(cache_raw[off : off + 4], "little")
+        rec_sz = int.from_bytes(cache_raw[off + 4 : off + 8], "little")
+        if rec_sz <= 0 or off + rec_sz > len(cache_raw):
+            break
+        if rec_rel == 2 and rec_sz >= 52 and cache_raw[off + 8] == 3:
+            c_size = int.from_bytes(cache_raw[off + 12 : off + 16], "little")
+            grp_cnt = int.from_bytes(cache_raw[off + 38 : off + 40], "little") or 1
+            for gi in range(grp_cnt):
+                gm_off = off + 40 + gi * 16
+                if gm_off + 12 > off + rec_sz:
+                    break
+                grp = int.from_bytes(cache_raw[gm_off + 8 : gm_off + 10], "little")
+                if grp != 0:
+                    continue
+                g_mask = int.from_bytes(cache_raw[gm_off : gm_off + 8], "little")
+                if proc_mask:
+                    g_mask &= proc_mask
+                cpus = [b for b in range(64) if (g_mask >> b) & 1]
+                if cpus:
+                    l3_records.append((c_size // 1024, cpus))
+        off += rec_sz
+
+    return core_records, l3_records
+
+
+def _build_windows_topology_from_records(
+    model: str,
+    logical: int,
+    core_records: list[tuple[int, list[int]]],
+    l3_records: list[tuple[int, list[int]]],
+    proc_mask: int | None = None,
+) -> SeedCpuTopology:
+    up_m = model.upper()
+    vendor = "amd" if ("AMD" in up_m or "RYZEN" in up_m) else ("intel" if "INTEL" in up_m else "other")
+
+    if proc_mask:
+        allowed_list = [b for b in range(64) if (proc_mask >> b) & 1]
+    else:
+        allowed_list = sorted({c for _e, cpus in core_records for c in cpus}) or list(range(max(1, logical)))
+    all_allowed = tuple(allowed_list)
+    phys = len(core_records) or max(1, len(all_allowed) // 2)
+    prim_set = {cpus[0] for _eff, cpus in core_records if cpus}
+    zstd_w = max(1, min(32, len(all_allowed)))
+
+    if vendor == "amd" and l3_records:
+        sorted_l3 = sorted(l3_records, key=lambda item: (-item[0], -len(item[1]), min(item[1])))
+        ccd_sets: list[tuple[int, ...]] = []
+        ccd_prims: list[tuple[int, ...]] = []
+        for _kb, cpus in sorted_l3:
+            prim = [c for c in cpus if c in prim_set] or [cpus[0]]
+            prim_s = set(prim)
+            smt = [c for c in cpus if c not in prim_s]
+            ccd_prims.append(tuple(prim))
+            ccd_sets.append(tuple(prim + smt))
+        is_x3d = "X3D" in up_m or any(kb >= 65536 for kb, _ in sorted_l3)
+        n_ccd = len(ccd_sets)
+        ekind = "amd_x3d_multi_ccd" if (n_ccd >= 2 and is_x3d) else ("amd_multi_ccd" if n_ccd >= 2 else "amd_single_ccd")
+        ordered_all = tuple(dict.fromkeys(c for grp in ccd_sets for c in grp)) or all_allowed
+        return SeedCpuTopology(
+            vendor="amd",
+            engine_kind=ekind,
+            cpu_model=model,
+            logical_threads=len(ordered_all),
+            physical_cores=phys,
+            ccd_count=n_ccd,
+            primary_seq_cpus=ccd_prims[0] or ccd_sets[0],
+            ccd_worker_groups=tuple(ccd_sets),
+            recommended_proc_workers=1 if phys < 2 else min(16, phys),
+            recommended_zstd_threads=max(1, min(32, len(ordered_all))),
+            use_coarse_ccd_batches=(n_ccd >= 2),
+            all_allowed_cpus=ordered_all,
+        )
+
+    if vendor == "intel" and core_records:
+        max_eff = max(eff for eff, _ in core_records)
+        min_eff = min(eff for eff, _ in core_records)
+        is_hybrid = max_eff > min_eff
+        p_prim = [cpus[0] for eff, cpus in core_records if eff == max_eff and cpus]
+        e_prim = [cpus[0] for eff, cpus in core_records if eff < max_eff and cpus]
+        smt_all = [c for _eff, cpus in core_records for c in cpus[1:]]
+        ordered_cpus = tuple(dict.fromkeys(p_prim + e_prim + smt_all)) or all_allowed
+        ordered_slots = tuple((c,) for c in ordered_cpus)
+        total_phys_intel = len(p_prim) + len(e_prim)
+        return SeedCpuTopology(
+            vendor="intel",
+            engine_kind="intel_hybrid" if is_hybrid else "intel_symmetric",
+            cpu_model=model,
+            logical_threads=len(ordered_cpus),
+            physical_cores=phys,
+            ccd_count=max(1, len(l3_records)),
+            primary_seq_cpus=tuple(p_prim) or ordered_cpus,
+            ccd_worker_groups=ordered_slots,
+            recommended_proc_workers=1 if total_phys_intel < 2 else min(16, total_phys_intel),
+            recommended_zstd_threads=max(1, min(32, len(ordered_cpus))),
+            use_coarse_ccd_batches=False,
+            all_allowed_cpus=ordered_cpus,
+        )
+
+    u_prim = tuple(cpus[0] for _eff, cpus in core_records if cpus) or all_allowed
+    return SeedCpuTopology(
+        vendor=vendor,
+        engine_kind="universal_multicore",
+        cpu_model=model,
+        logical_threads=len(all_allowed),
+        physical_cores=phys,
+        ccd_count=1,
+        primary_seq_cpus=u_prim,
+        ccd_worker_groups=(all_allowed,),
+        recommended_proc_workers=1 if phys < 2 else min(16, phys),
+        recommended_zstd_threads=zstd_w,
+        use_coarse_ccd_batches=False,
+        all_allowed_cpus=all_allowed,
     )
 
 
@@ -336,106 +512,29 @@ def _detect_topology_windows(logical: int) -> SeedCpuTopology:
             if isinstance(val, str) and val.strip():
                 model = val.strip()
 
-    up_m = model.upper()
-    vendor = "amd" if ("AMD" in up_m or "RYZEN" in up_m) else ("intel" if "INTEL" in up_m else "other")
-
-    core_records: list[tuple[int, list[int]]] = []  # (efficiency_class, [logical_cpus])
-    l3_records: list[tuple[int, list[int]]] = []    # (l3_kb, [logical_cpus])
+    core_raw = b""
+    cache_raw = b""
+    proc_mask: int | None = None
     with contextlib.suppress(Exception):
         k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        pm = ctypes.c_size_t(0)
+        sm = ctypes.c_size_t(0)
+        if k32.GetProcessAffinityMask(k32.GetCurrentProcess(), ctypes.byref(pm), ctypes.byref(sm)) and pm.value:
+            proc_mask = int(pm.value)
+        raw_by_rel: dict[int, bytes] = {}
         for rel in (0, 2):  # RelationProcessorCore = 0, RelationCache = 2
             length = ctypes.c_uint32(0)
             k32.GetLogicalProcessorInformationEx(rel, None, ctypes.byref(length))
             if length.value <= 0:
                 continue
             buf = (ctypes.c_uint8 * length.value)()
-            if not k32.GetLogicalProcessorInformationEx(rel, ctypes.byref(buf), ctypes.byref(length)):
-                continue
-            raw = bytes(buf)
-            off = 0
-            while off + 8 <= len(raw):
-                rec_rel = int.from_bytes(raw[off : off + 4], "little")
-                rec_sz = int.from_bytes(raw[off + 4 : off + 8], "little")
-                if rec_sz <= 0:
-                    break
-                if rel == 0 and rec_rel == 0 and off + 48 <= len(raw):
-                    eff_cls = raw[off + 9]
-                    g_mask = int.from_bytes(raw[off + 32 : off + 40], "little")
-                    cpus = [b for b in range(64) if (g_mask >> b) & 1]
-                    if cpus:
-                        core_records.append((eff_cls, cpus))
-                elif rel == 2 and rec_rel == 2 and off + 40 <= len(raw):
-                    if raw[off + 8] == 3:
-                        c_size = int.from_bytes(raw[off + 16 : off + 20], "little")
-                        g_mask = int.from_bytes(raw[off + 32 : off + 40], "little")
-                        cpus = [b for b in range(64) if (g_mask >> b) & 1]
-                        if cpus:
-                            l3_records.append((c_size // 1024, cpus))
-                off += rec_sz
+            if k32.GetLogicalProcessorInformationEx(rel, ctypes.byref(buf), ctypes.byref(length)):
+                raw_by_rel[rel] = bytes(buf)
+        core_raw = raw_by_rel.get(0, b"")
+        cache_raw = raw_by_rel.get(2, b"")
 
-    phys = len(core_records) or max(1, logical // 2)
-    prim_set = {cpus[0] for _eff, cpus in core_records if cpus}
-
-    if vendor == "amd" and l3_records:
-        l3_records.sort(key=lambda item: (-item[0], -len(item[1]), min(item[1])))
-        ccd_sets: list[tuple[int, ...]] = []
-        for _kb, cpus in l3_records:
-            prim = [c for c in cpus if c in prim_set]
-            smt = [c for c in cpus if c not in prim_set]
-            ccd_sets.append(tuple(prim + smt))
-        is_x3d = "X3D" in up_m or any(kb >= 65536 for kb, _ in l3_records)
-        n_ccd = len(ccd_sets)
-        ekind = "amd_x3d_multi_ccd" if (n_ccd >= 2 and is_x3d) else ("amd_multi_ccd" if n_ccd >= 2 else "amd_single_ccd")
-        return SeedCpuTopology(
-            vendor="amd",
-            engine_kind=ekind,
-            cpu_model=model,
-            logical_threads=logical,
-            physical_cores=phys,
-            ccd_count=n_ccd,
-            primary_seq_cpus=ccd_sets[0],
-            ccd_worker_groups=tuple(ccd_sets),
-            recommended_proc_workers=max(2, min(16, phys)),
-            recommended_zstd_threads=max(2, min(24, logical)),
-            use_coarse_ccd_batches=(n_ccd >= 2),
-        )
-
-    if vendor == "intel" and core_records:
-        max_eff = max(eff for eff, _ in core_records)
-        min_eff = min(eff for eff, _ in core_records)
-        is_hybrid = max_eff > min_eff
-        p_prim = [cpus[0] for eff, cpus in core_records if eff == max_eff]
-        e_prim = [cpus[0] for eff, cpus in core_records if eff < max_eff]
-        smt_all = [c for _eff, cpus in core_records for c in cpus[1:]]
-        ordered_slots = tuple((c,) for c in (p_prim + e_prim + smt_all))
-        return SeedCpuTopology(
-            vendor="intel",
-            engine_kind="intel_hybrid" if is_hybrid else "intel_symmetric",
-            cpu_model=model,
-            logical_threads=logical,
-            physical_cores=phys,
-            ccd_count=max(1, len(l3_records)),
-            primary_seq_cpus=tuple(p_prim or range(min(logical, 8))),
-            ccd_worker_groups=ordered_slots or (tuple(range(logical)),),
-            recommended_proc_workers=max(2, min(16, len(p_prim) + len(e_prim))),
-            recommended_zstd_threads=max(2, min(24, logical)),
-            use_coarse_ccd_batches=False,
-        )
-
-    all_t = tuple(range(logical))
-    return SeedCpuTopology(
-        vendor=vendor,
-        engine_kind="universal_multicore",
-        cpu_model=model,
-        logical_threads=logical,
-        physical_cores=phys,
-        ccd_count=1,
-        primary_seq_cpus=all_t,
-        ccd_worker_groups=(all_t,),
-        recommended_proc_workers=max(2, min(12, phys)),
-        recommended_zstd_threads=max(2, min(16, logical)),
-        use_coarse_ccd_batches=False,
-    )
+    core_records, l3_records = _parse_win64_proc_cache_buffers(core_raw, cache_raw, proc_mask=proc_mask)
+    return _build_windows_topology_from_records(model, logical, core_records, l3_records, proc_mask=proc_mask)
 
 
 def detect_seed_cpu_topology() -> SeedCpuTopology:
@@ -493,7 +592,25 @@ def _restore_current_thread_cpus(prev: set[int] | int | None) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _init_seed_worker(affinity_cpus: tuple[int, ...]) -> None:
+def _init_seed_worker(affinity_cpus: tuple[int, ...], parent_pid: int = 0) -> None:
+    # 1. Zero-orphan lifecycle on Linux: ask kernel to deliver SIGTERM immediately if parent exits/crashes
+    if sys.platform.startswith("linux"):
+        with contextlib.suppress(Exception):
+            libc = ctypes.CDLL("libc.so.6")
+            libc.prctl(1, int(signal.SIGTERM), 0, 0, 0)  # PR_SET_PDEATHSIG = 1
+        if parent_pid > 0 and os.getppid() != parent_pid:
+            os._exit(1)
+
+    # 2. OS priority tiering: keep compositors (KWin / Mutter / DWM), audio, and GUI threads stutter-free
+    if hasattr(os, "nice"):
+        with contextlib.suppress(OSError):
+            os.nice(5)
+    elif sys.platform.startswith("win"):
+        with contextlib.suppress(Exception):
+            k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            k32.SetPriorityClass(k32.GetCurrentProcess(), ctypes.c_uint32(0x00004000))  # BELOW_NORMAL_PRIORITY_CLASS
+
+    # 3. CPU / CCD affinity pinning
     if not affinity_cpus:
         return
     if hasattr(os, "sched_setaffinity"):
@@ -549,6 +666,7 @@ class _SiliconWorkerPool:
             try:
                 if hide_main_file and main_mod is not None:
                     del main_mod.__file__
+                parent_pid = os.getpid()
                 if self.topo.use_coarse_ccd_batches and len(self.topo.ccd_worker_groups) >= 2:
                     # Separate ProcessPoolExecutor per physical L3 CCD so workers on CCD0 and CCD1
                     # NEVER cross-migrate or share memory across Infinity Fabric!
@@ -565,22 +683,22 @@ class _SiliconWorkerPool:
                             max_workers=w_cnt,
                             mp_context=ctx,
                             initializer=_init_seed_worker,
-                            initargs=(g_cpus,),
+                            initargs=(g_cpus, parent_pid),
                         )
                         for _ in range(w_cnt):
                             pool.submit(_worker_warmup_noop)
                         self._ccd_pools.append((pool, w_cnt))
                 else:
-                    # Single unified L3 Ring-Bus pool (Single-CCD AMD or Intel Hybrid P-Cores + E-Cores)
-                    all_cpus: list[int] = []
-                    for g in self.topo.ccd_worker_groups:
-                        all_cpus.extend(g)
-                    pin_set = tuple(dict.fromkeys(all_cpus[: max(total_w, len(self.topo.primary_seq_cpus))]))
+                    # Single unified L3 pool (Single-CCD AMD, Intel Hybrid P+E, Intel Symmetric, Universal):
+                    # allow OS scheduler / Thread Director across all permitted cores (never slice E-cores out!)
+                    pin_set = self.topo.all_allowed_cpus or tuple(
+                        dict.fromkeys(c for g in self.topo.ccd_worker_groups for c in g)
+                    )
                     pool = ProcessPoolExecutor(
                         max_workers=total_w,
                         mp_context=ctx,
                         initializer=_init_seed_worker,
-                        initargs=(pin_set,),
+                        initargs=(pin_set, parent_pid),
                     )
                     for _ in range(total_w):
                         pool.submit(_worker_warmup_noop)
@@ -643,10 +761,11 @@ class _SiliconWorkerPool:
 
     def shutdown(self) -> None:
         with self._lock:
-            for pool, _ in self._ccd_pools:
-                with contextlib.suppress(Exception):
-                    pool.shutdown(wait=False, cancel_futures=True)
+            pools = list(self._ccd_pools)
             self._ccd_pools.clear()
+        for pool, _ in pools:
+            with contextlib.suppress(Exception):
+                pool.shutdown(wait=True, cancel_futures=True)
 
 
 _GLOBAL_POOL: _SiliconWorkerPool | None = None
@@ -1204,23 +1323,37 @@ def _seed_cache_dir() -> Path:
     if sys.platform.startswith("win"):
         base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
         return base / "oot-randomizer" / "seed_accel"
-    return Path.home() / ".cache" / "oot-randomizer" / "seed_accel"
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(xdg) if xdg else (Path.home() / ".cache")
+    return base / "oot-randomizer" / "seed_accel"
+
+
+def _prune_cache_files(cache_dir: Path, prefix: str, keep: int = 2) -> None:
+    if not cache_dir.is_dir():
+        return
+    with contextlib.suppress(OSError):
+        candidates = [p for p in cache_dir.glob(f"{prefix}*.pkl") if p.is_file()]
+        if len(candidates) <= keep:
+            return
+        candidates.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        for old_p in candidates[keep:]:
+            with contextlib.suppress(OSError):
+                old_p.unlink()
 
 
 def _scan_code_fingerprint() -> str:
     h = hashlib.sha256()
     here = Path(__file__).resolve().parents[1]
-    for rel in (
-        "game/remake_world.py",
-        "game/extra_sources.py",
-        "game/check_names.py",
-        "game/combat.py",
-        "game/underwater.py",
-        "game/label_overrides.json",
-    ):
-        p = here / rel
+    tracked_files: list[Path] = []
+    for sub in ("game", "catalog"):
+        sdir = here / sub
+        if sdir.is_dir():
+            tracked_files.extend(sorted(sdir.glob("*.py")))
+            tracked_files.extend(sorted(sdir.glob("*.json")))
+    for p in tracked_files:
         if p.is_file():
             with contextlib.suppress(OSError):
+                h.update(p.name.encode("utf-8") + b"\0")
                 h.update(p.read_bytes())
     return h.hexdigest()[:20]
 
@@ -1358,6 +1491,8 @@ class _SeedAccelSession:
                     self._lazy_sarcs[btok][1] = raw_out
 
     def _fast_byml_dump(self, document: dict[str, Any]) -> bytes:
+        if threading.current_thread() is not self._main_thread:
+            return _fast_byml_dump_impl(document)
         root = document.get("root")
         is_large_table = (
             (isinstance(root, dict) and "Data" in root and "MetaData" in root)
@@ -1372,6 +1507,8 @@ class _SeedAccelSession:
         return tok
 
     def _fast_build_sarc(self, files: dict[str, bytes], alignment: int = 8) -> bytes:
+        if threading.current_thread() is not self._main_thread:
+            return self._orig_build_sarc(files, alignment=alignment)
         # Defer repacking all 11 Mals language archives across the 9 sequential text passes!
         if (
             alignment == 8
@@ -1386,13 +1523,22 @@ class _SeedAccelSession:
         return self._orig_build_sarc(files, alignment=alignment)
 
     def _fast_sarc_unpack(self, data: bytes) -> dict[str, bytes]:
-        if self._is_lazy_sarc(data):
+        if threading.current_thread() is self._main_thread and self._is_lazy_sarc(data):
             return dict(self._lazy_sarcs[bytes(data)][0])
         return self._orig_sarc_raw(data)
 
     def _fast_decompress(self, data: bytes, dictionaries: dict[str, bytes]) -> bytes:
-        is_main = threading.current_thread() is self._main_thread
-        if is_main and isinstance(data, bytes):
+        if threading.current_thread() is not self._main_thread:
+            ident_bg = zstd.get_frame_parameters(data).dict_id
+            if ident_bg:
+                for raw_d in dictionaries.values():
+                    cdic = zstd.ZstdCompressionDict(raw_d)
+                    if cdic.dict_id() == ident_bg:
+                        return zstd.ZstdDecompressor(dict_data=cdic).decompress(data)
+                raise ValueError(f"Missing dictionary {ident_bg}")
+            return zstd.ZstdDecompressor().decompress(data)
+
+        if isinstance(data, bytes):
             ckey = (id(data), id(dictionaries))
             hit = self._decomp_cache.get(ckey)
             if hit is not None and hit[0] is data and hit[1] is dictionaries:
@@ -1409,8 +1555,7 @@ class _SeedAccelSession:
                 for raw_d in dictionaries.values():
                     cdic = zstd.ZstdCompressionDict(raw_d)
                     dmap[cdic.dict_id()] = cdic
-                if is_main:
-                    self._zstd_dict_cache[did_key] = (dictionaries, dmap)
+                self._zstd_dict_cache[did_key] = (dictionaries, dmap)
             dic = dmap.get(ident)
             if dic is None:
                 raise ValueError(f"Missing dictionary {ident}")
@@ -1418,7 +1563,7 @@ class _SeedAccelSession:
         else:
             plain = zstd.ZstdDecompressor().decompress(data)
 
-        if is_main and isinstance(data, bytes):
+        if isinstance(data, bytes):
             if len(self._decomp_cache) > 2048:
                 self._decomp_cache.clear()
             self._decomp_cache[(id(data), id(dictionaries))] = (data, dictionaries, plain)
@@ -1442,13 +1587,15 @@ class _SeedAccelSession:
             tmp_p = cache_p.with_suffix(".tmp")
             tmp_p.write_bytes(pickle.dumps(res, protocol=pickle.HIGHEST_PROTOCOL))
             tmp_p.replace(cache_p)
+            _prune_cache_files(cache_p.parent, "title_badge_v1_", keep=4)
         return res[0], copy.deepcopy(res[1])
 
     def _fast_byml_load(self, data: bytes) -> dict[str, Any]:
-        if self._is_lazy_token(data):
+        if threading.current_thread() is self._main_thread and self._is_lazy_token(data):
             entry = self._lazy_docs[bytes(data)]
             if not entry[1]:
                 entry[1] = True
+                entry[2] = None  # Caller may mutate entry[0] in place; force fresh dump on materialize
                 return entry[0]
             return copy.deepcopy(entry[0])
         return self._orig_byml_load(data)
@@ -1458,8 +1605,13 @@ class _SeedAccelSession:
         orig_init = self._orig_byml_init
 
         def _fast_init(b_self: Any, data: Any) -> None:
+            if threading.current_thread() is not sess._main_thread:
+                orig_init(b_self, data)
+                return
             if sess._is_lazy_token(data):
-                doc = sess._lazy_docs[bytes(data)][0]
+                entry = sess._lazy_docs[bytes(data)]
+                entry[1] = True  # Shared reference handed out; future byml_codec.load(tok) must deepcopy
+                doc = entry[0]
                 e = doc.get("endian", "<")
                 b_self.data = data
                 b_self.endian = e
@@ -1945,6 +2097,14 @@ class _SeedAccelSession:
     def _fast_lift_actors(self, raw_in: Any, heights: dict[int, float]) -> bytes:
         import struct as _st
 
+        if threading.current_thread() is not self._main_thread:
+            self._orig_la_hook_prev = byml_writer._LIFT_ACTORS_HOOK
+            byml_writer._LIFT_ACTORS_HOOK = None
+            try:
+                return byml_writer.lift_actors(raw_in, heights)
+            finally:
+                byml_writer._LIFT_ACTORS_HOOK = self._fast_lift_actors
+
         raw = self.materialize(raw_in)
         heights = {index: height for index, height in heights.items() if height}
         if not heights:
@@ -1984,6 +2144,13 @@ class _SeedAccelSession:
 
     def _fast_patch_strings(self, raw_in: Any, changes: Any, byml_type: Any = inspect_resources.Byml) -> bytes:
         import struct as _st
+
+        if threading.current_thread() is not self._main_thread:
+            byml_writer._PATCH_STRINGS_HOOK = None
+            try:
+                return byml_writer.patch_strings(raw_in, changes, byml_type=byml_type)
+            finally:
+                byml_writer._PATCH_STRINGS_HOOK = self._fast_patch_strings
 
         raw = self.materialize(raw_in)
         byml = byml_type(raw)
@@ -2220,8 +2387,11 @@ class _SeedAccelSession:
 # ---------------------------------------------------------------------------
 
 
+_ACCEL_SESSION_LOCK = threading.Lock()
+
+
 class _ParallelZstdRecompressor:
-    """Thread-safe parallel Zstd ``level=10`` compressor releasing the GIL across all cores."""
+    """Thread-safe parallel Zstd ``level=10`` compressor releasing the GIL across all allowed cores."""
 
     def __init__(self, dictionaries_: dict[str, bytes], topo: SeedCpuTopology) -> None:
         self._dicts_by_id: dict[int, bytes] = {}
@@ -2231,25 +2401,33 @@ class _ParallelZstdRecompressor:
             if did in self._dicts_by_id and self._dicts_by_id[did] != raw_d:
                 raise ValueError("Compression dictionary ambiguous.")
             self._dicts_by_id[did] = raw_d
-        self._dictionaries = dictionaries_
+        self._topo = topo
         self._tls = threading.local()
         self._num_threads = topo.recommended_zstd_threads
 
     def _compress_one(self, item: tuple[str, bytes, int]) -> tuple[str, bytes]:
         path, raw, dict_id = item
-        comp_map: dict[int, zstd.ZstdCompressor] | None = getattr(self._tls, "comp_map", None)
-        if comp_map is None:
-            comp_map = {0: zstd.ZstdCompressor(level=10)}
-            self._tls.comp_map = comp_map
-        compressor = comp_map.get(dict_id)
-        if compressor is None:
+        codecs: dict[int, tuple[zstd.ZstdCompressor, zstd.ZstdDecompressor]] | None = getattr(
+            self._tls, "codecs", None
+        )
+        if codecs is None:
+            codecs = {0: (zstd.ZstdCompressor(level=10), zstd.ZstdDecompressor())}
+            self._tls.codecs = codecs
+        pair = codecs.get(dict_id)
+        if pair is None:
             raw_d = self._dicts_by_id.get(dict_id)
             if raw_d is None:
                 raise ValueError("Compression dictionary ambiguous or missing.")
-            compressor = zstd.ZstdCompressor(level=10, dict_data=zstd.ZstdCompressionDict(raw_d))
-            comp_map[dict_id] = compressor
+            # Construct private per-thread ZstdCompressionDict so C CDict/DDict pointers are never shared across threads
+            cdict = zstd.ZstdCompressionDict(raw_d)
+            pair = (
+                zstd.ZstdCompressor(level=10, dict_data=cdict),
+                zstd.ZstdDecompressor(dict_data=cdict),
+            )
+            codecs[dict_id] = pair
+        compressor, decompressor = pair
         encoded = compressor.compress(raw)
-        if inspect_resources.decompress(encoded, self._dictionaries) != raw:
+        if decompressor.decompress(encoded) != raw:
             raise ValueError("Recompression check failed.")
         return path, encoded
 
@@ -2263,8 +2441,18 @@ class _ParallelZstdRecompressor:
         ]
         if len(resolved) < 8 or self._num_threads <= 1:
             return dict(self._compress_one(it) for it in resolved)
-        with ThreadPoolExecutor(max_workers=min(self._num_threads, len(resolved)), thread_name_prefix="SeedZstd") as ex:
-            return dict(ex.map(self._compress_one, resolved))
+        # Widen calling-thread CPU affinity before spawning worker threads so Linux pthread inheritance
+        # unleashes ALL CCDs (CCD0 + CCD1 on AMD Dual-CCD) and ALL P-Cores + E-Cores on Intel Hybrid!
+        widen_cpus = self._topo.all_allowed_cpus
+        prev_aff = _pin_current_thread_cpus(widen_cpus) if widen_cpus else None
+        try:
+            with ThreadPoolExecutor(
+                max_workers=min(self._num_threads, len(resolved)),
+                thread_name_prefix="SeedZstd",
+            ) as ex:
+                return dict(ex.map(self._compress_one, resolved))
+        finally:
+            _restore_current_thread_cpus(prev_aff)
 
 
 def generate_with_fallback(
@@ -2281,316 +2469,342 @@ def generate_with_fallback(
     if mode in ("0", "off", "false", "basic", "basic_python", "fallback"):
         return fallback_fn(nup_path, output, settings, progress=progress, save_seed_id=save_seed_id)
 
-    from oot_rando.path_safety import validate_path_headroom
-    from oot_rando.randomizer import randomizer_core as rc
-    from oot_rando.randomizer.full_randomizer import FillError
-
-    # Run deterministic upfront validation identically before engaging accelerated hooks
-    settings.validate_supported()
-    out_path = Path(output)
-    if out_path.exists():
-        raise ValueError("The output folder already exists. Choose a new folder.")
-    validate_path_headroom(out_path, max_relative_len=70, label="Output seed folder", enforce_win_classic=False)
-
-    pool = _get_silicon_pool()
-    # Pre-warm worker processes in background right as .nup opens!
-    with contextlib.suppress(Exception):
-        pool.ensure_pools()
-
-    orig_rc_source_reader = rc.source_reader
-    orig_rc_scan_world = rc.scan_world
-    orig_rc_complete_event_info = rc.complete_event_info
-    orig_rc_recompress = rc.recompress
-    orig_rc_compress_changed = rc.compress_changed
+    # Guard process-global module hooks against concurrent in-process seed generations
+    if not _ACCEL_SESSION_LOCK.acquire(blocking=False):
+        return fallback_fn(nup_path, output, settings, progress=progress, save_seed_id=save_seed_id)
 
     try:
-        with _SeedAccelSession(Path(nup_path), pool) as sess:
-            # 1. Memoized per-run .nup source_reader
-            def _fast_source_reader(nup_obj: Any, members: dict[str, Any], sources: dict[str, str]) -> Callable[..., bytes]:
-                mem: dict[str, tuple[bytes, str]] = {}
+        from oot_rando.path_safety import validate_path_headroom
+        from oot_rando.randomizer import randomizer_core as rc
+        from oot_rando.randomizer.full_randomizer import FillError
 
-                def _read(path: str, expected: str | None = None) -> bytes:
-                    hit = mem.get(path)
-                    if hit is None:
-                        data = nup_obj.read(members[path])
-                        digest = rc.sha256(data)
-                        hit = (data, digest)
-                        mem[path] = hit
-                    else:
-                        data, digest = hit
-                    sources[path] = digest
-                    if expected and digest != expected:
-                        raise ValueError(f"Unexpected source resource: {path}")
-                    return data
+        # Run deterministic upfront validation identically before engaging accelerated hooks
+        settings.validate_supported()
+        out_path = Path(output)
+        if out_path.exists():
+            raise ValueError("The output folder already exists. Choose a new folder.")
+        validate_path_headroom(out_path, max_relative_len=70, label="Output seed folder", enforce_win_classic=False)
 
-                return _read
+        pool = _get_silicon_pool()
+        # Pre-warm worker processes in background right as .nup opens!
+        with contextlib.suppress(Exception):
+            pool.ensure_pools()
 
-            # 2. Verified RAM + Disk .nup World Scan Cache
-            def _fast_scan_world(
-                nup_obj: Any,
-                dictionaries_: dict[str, bytes],
-                members: dict[str, Any],
-                report_fn: Callable[[str], None] | None = None,
-                raw_cache: dict[str, bytes] | None = None,
-            ) -> tuple[Any, Any, Any, Any]:
-                if raw_cache is not None:
-                    return orig_rc_scan_world(nup_obj, dictionaries_, members, report_fn, raw_cache=raw_cache)
+        orig_rc_source_reader = rc.source_reader
+        orig_rc_scan_world = rc.scan_world
+        orig_rc_complete_event_info = rc.complete_event_info
+        orig_rc_recompress = rc.recompress
+        orig_rc_compress_changed = rc.compress_changed
 
-                nup_file = Path(nup_path).resolve()
-                st = nup_file.stat()
-                key_raw = (
-                    f"{nup_file}|{st.st_size}|{st.st_mtime_ns}|{World().fingerprint()}|"
-                    f"{_scan_code_fingerprint()}|{rc.GENERATOR_VERSION}|{getattr(rc, 'PATCH_REVISION', 0)}"
-                )
-                cache_key = hashlib.sha256(key_raw.encode("utf-8")).hexdigest()[:24]
-                pkl_bytes = _RAM_WORLD_SCAN_CACHE.get(cache_key)
-                cache_file = _seed_cache_dir() / f"world_scan_{cache_key}.pkl"
+        try:
+            with _SeedAccelSession(Path(nup_path), pool) as sess:
+                # 1. Memoized per-run .nup source_reader
+                def _fast_source_reader(nup_obj: Any, members: dict[str, Any], sources: dict[str, str]) -> Callable[..., bytes]:
+                    mem: dict[str, tuple[bytes, str]] = {}
 
-                if pkl_bytes is None and cache_file.is_file():
-                    with contextlib.suppress(OSError):
-                        pkl_bytes = cache_file.read_bytes()
+                    def _read(path: str, expected: str | None = None) -> bytes:
+                        hit = mem.get(path)
+                        if hit is None:
+                            data = nup_obj.read(members[path])
+                            digest = rc.sha256(data)
+                            hit = (data, digest)
+                            mem[path] = hit
+                        else:
+                            data, digest = hit
+                        sources[path] = digest
+                        if expected and digest != expected:
+                            raise ValueError(f"Unexpected source resource: {path}")
+                        return data
+
+                    return _read
+
+                # 2. Verified RAM + Disk .nup World Scan Cache (supports both raw_cache=None and Rupee Mania raw_cache={})
+                def _populate_caller_raw_cache(
+                    target_cache: dict[str, bytes] | None,
+                    scanned_tuple: tuple[Any, Any, Any, Any],
+                    extra_event_raws: dict[str, bytes],
+                ) -> None:
+                    if target_cache is None:
+                        return
+                    maps_dict = scanned_tuple[0]
+                    for m_path, m_entry in maps_dict.items():
+                        raw_b = m_entry.get("raw")
+                        if raw_b is not None:
+                            target_cache[m_path] = raw_b
+                    target_cache.update(extra_event_raws)
+
+                def _fast_scan_world(
+                    nup_obj: Any,
+                    dictionaries_: dict[str, bytes],
+                    members: dict[str, Any],
+                    report_fn: Callable[[str], None] | None = None,
+                    raw_cache: dict[str, bytes] | None = None,
+                ) -> tuple[Any, Any, Any, Any]:
+                    nup_file = Path(nup_path).resolve()
+                    st = nup_file.stat()
+                    key_raw = (
+                        f"v2|{nup_file}|{st.st_size}|{st.st_mtime_ns}|{World().fingerprint()}|"
+                        f"{_scan_code_fingerprint()}|{rc.GENERATOR_VERSION}|{getattr(rc, 'PATCH_REVISION', 0)}"
+                    )
+                    cache_key = hashlib.sha256(key_raw.encode("utf-8")).hexdigest()[:24]
+                    pkl_bytes = _RAM_WORLD_SCAN_CACHE.get(cache_key)
+                    cache_file = _seed_cache_dir() / f"world_scan_v2_{cache_key}.pkl"
+
+                    if pkl_bytes is None and cache_file.is_file():
+                        with contextlib.suppress(OSError):
+                            pkl_bytes = cache_file.read_bytes()
+                            if len(_RAM_WORLD_SCAN_CACHE) >= 2:
+                                _RAM_WORLD_SCAN_CACHE.clear()
+                            _RAM_WORLD_SCAN_CACHE[cache_key] = pkl_bytes
+
+                    if pkl_bytes is not None:
+                        try:
+                            loaded_scanned, loaded_events = pickle.loads(pkl_bytes)
+                            _populate_caller_raw_cache(raw_cache, loaded_scanned, loaded_events)
+                            if report_fn:
+                                report_fn("Reading maps: cached (verified .nup world index)")
+                            return loaded_scanned
+                        except Exception:
+                            _RAM_WORLD_SCAN_CACHE.pop(cache_key, None)
+
+                    captured_raw: dict[str, bytes] = {}
+                    scanned = orig_rc_scan_world(nup_obj, dictionaries_, members, report_fn, raw_cache=captured_raw)
+                    maps_dict = scanned[0]
+                    extra_event_raws = {k: v for k, v in captured_raw.items() if k not in maps_dict}
+                    if raw_cache is not None:
+                        raw_cache.update(captured_raw)
+                    with contextlib.suppress(Exception):
+                        dumped = pickle.dumps((scanned, extra_event_raws), protocol=pickle.HIGHEST_PROTOCOL)
                         if len(_RAM_WORLD_SCAN_CACHE) >= 2:
                             _RAM_WORLD_SCAN_CACHE.clear()
-                        _RAM_WORLD_SCAN_CACHE[cache_key] = pkl_bytes
+                        _RAM_WORLD_SCAN_CACHE[cache_key] = dumped
+                        cache_file.parent.mkdir(parents=True, exist_ok=True)
+                        tmp_p = cache_file.with_suffix(".tmp")
+                        tmp_p.write_bytes(dumped)
+                        tmp_p.replace(cache_file)
+                        _prune_cache_files(cache_file.parent, "world_scan_", keep=2)
+                    return scanned
 
-                if pkl_bytes is not None:
-                    try:
-                        if report_fn:
-                            report_fn("Reading maps: cached (verified .nup world index)")
-                        return pickle.loads(pkl_bytes)
-                    except Exception:
-                        _RAM_WORLD_SCAN_CACHE.pop(cache_key, None)
+                # 3. Single-burst parallel C-Zstd level=10 recompression across raw_maps + extra_raw + new_files!
+                pending_zstd: dict[bytes, tuple[bytes, bytes]] = {}
+                next_zstd_tok = [1]
+                zstd_engine_holder: list[_ParallelZstdRecompressor] = []
+                orig_rc_grow = rc.grow_resource_table
 
-                scanned = orig_rc_scan_world(nup_obj, dictionaries_, members, report_fn, raw_cache=None)
-                with contextlib.suppress(Exception):
-                    dumped = pickle.dumps(scanned, protocol=pickle.HIGHEST_PROTOCOL)
-                    if len(_RAM_WORLD_SCAN_CACHE) >= 2:
-                        _RAM_WORLD_SCAN_CACHE.clear()
-                    _RAM_WORLD_SCAN_CACHE[cache_key] = dumped
-                    cache_file.parent.mkdir(parents=True, exist_ok=True)
-                    tmp_p = cache_file.with_suffix(".tmp")
-                    tmp_p.write_bytes(dumped)
-                    tmp_p.replace(cache_file)
-                return scanned
-
-            # 3. Single-burst parallel C-Zstd level=10 recompression across raw_maps + extra_raw + new_files!
-            pending_zstd: dict[bytes, tuple[bytes, bytes]] = {}
-            next_zstd_tok = [1]
-            zstd_engine_holder: list[_ParallelZstdRecompressor] = []
-            orig_rc_grow = rc.grow_resource_table
-
-            def _queueing_recompress(raw: bytes, original: bytes, dictionaries_: dict[str, bytes]) -> bytes:
-                real_raw = sess.materialize(raw)
-                if not zstd_engine_holder:
-                    zstd_engine_holder.append(_ParallelZstdRecompressor(dictionaries_, sess.topo))
-                tid = next_zstd_tok[0]
-                next_zstd_tok[0] = tid + 1
-                placeholder = b"__ZSTD_PENDING__" + tid.to_bytes(8, "little")
-                pending_zstd[placeholder] = (real_raw, original)
-                return placeholder
-
-            def _immediate_recompress(raw: bytes, original: bytes, dictionaries_: dict[str, bytes]) -> bytes:
-                return orig_rc_recompress(sess.materialize(raw), original, dictionaries_)
-
-            def _fast_compress_changed(
-                extra_raw: dict[str, bytes],
-                files: dict[str, bytes],
-                growths: dict[str, int],
-                read_fn: Callable[..., bytes],
-                d: dict[str, bytes],
-            ) -> None:
-                # Materialize all deferred large BYML tables (GameDataList, EventSetting, Analyzed, RSDB)
-                # and all 11 Mals language SARCs IN PARALLEL across worker cores!
-                sess.materialize_dict_parallel(extra_raw)
-
-                rest_raw = inspect_resources.decompress(read_fn(rc.RESTBL), d)
-                for path, raw in sorted(extra_raw.items()):
-                    source = read_fn(path)
-                    if not path.endswith(".zs"):
-                        growths[path] = max(len(raw) - len(source), 0)
-                        files[path] = raw
-                        continue
-                    plain = inspect_resources.decompress(source, d)
-                    growths[path] = max(len(raw) - len(plain), 0)
-                    files[path] = _queueing_recompress(raw, source, d)
-                    if path.endswith(".pack.zs"):
-                        for member, growth in rc.pack_member_growths(plain, raw).items():
-                            if rc.allocation(rest_raw, member) is not None:
-                                growths[member] = max(growths.get(member, 0), growth)
-
-            def _flushing_grow_resource_table(
-                files: dict[str, bytes],
-                growths: dict[str, int],
-                new_sizes: dict[str, int],
-                read_fn: Callable[..., bytes],
-                d: dict[str, bytes],
-            ) -> list[dict[str, Any]]:
-                # Flush ALL queued raw_maps + PHYSICS + extra_raw + new_files placeholders in ONE parallel Zstd burst!
-                if pending_zstd:
+                def _queueing_recompress(raw: bytes, original: bytes, dictionaries_: dict[str, bytes]) -> bytes:
+                    real_raw = sess.materialize(raw)
                     if not zstd_engine_holder:
-                        zstd_engine_holder.append(_ParallelZstdRecompressor(d, sess.topo))
-                    real_jobs: list[tuple[str, bytes, bytes]] = []
-                    for f_path, f_val in list(files.items()):
-                        if len(f_val) == 24 and f_val.startswith(b"__ZSTD_PENDING__") and f_val in pending_zstd:
-                            raw_b, orig_b = pending_zstd[f_val]
-                            real_jobs.append((f_path, raw_b, orig_b))
-                    pending_zstd.clear()
-                    if real_jobs:
-                        files.update(zstd_engine_holder[0].compress_batch(real_jobs))
+                        zstd_engine_holder.append(_ParallelZstdRecompressor(dictionaries_, sess.topo))
+                    tid = next_zstd_tok[0]
+                    next_zstd_tok[0] = tid + 1
+                    placeholder = b"__ZSTD_PENDING__" + tid.to_bytes(8, "little")
+                    pending_zstd[placeholder] = (real_raw, original)
+                    return placeholder
 
-                rc.recompress = _immediate_recompress
-                try:
-                    return orig_rc_grow(files, growths, new_sizes, read_fn, d)
-                finally:
-                    rc.recompress = _queueing_recompress
+                def _immediate_recompress(raw: bytes, original: bytes, dictionaries_: dict[str, bytes]) -> bytes:
+                    return orig_rc_recompress(sess.materialize(raw), original, dictionaries_)
 
-            def _fast_complete_event_info(
-                extra_raw: dict[str, bytes],
-                nup_obj: Any,
-                members: dict[str, Any],
-                d: dict[str, bytes],
-                read_fn: Callable[..., bytes],
-            ) -> dict[str, Any]:
-                from oot_rando.patching import event_info
+                def _fast_compress_changed(
+                    extra_raw: dict[str, bytes],
+                    files: dict[str, bytes],
+                    growths: dict[str, int],
+                    read_fn: Callable[..., bytes],
+                    d: dict[str, bytes],
+                ) -> None:
+                    # Materialize all deferred large BYML tables (GameDataList, EventSetting, Analyzed, RSDB)
+                    # and all 11 Mals language SARCs IN PARALLEL across worker cores!
+                    sess.materialize_dict_parallel(extra_raw)
 
-                skips_out: dict[str, Any] = {}
-                changed_flows = {
-                    fn: sess.materialize(raw_v)
-                    for p, raw_v in extra_raw.items()
-                    if (fn := event_info.flow_name(p))
-                }
-                if not changed_flows:
+                    rest_raw = inspect_resources.decompress(read_fn(rc.RESTBL), d)
+                    for path, raw in sorted(extra_raw.items()):
+                        source = read_fn(path)
+                        if not path.endswith(".zs"):
+                            growths[path] = max(len(raw) - len(source), 0)
+                            files[path] = raw
+                            continue
+                        plain = inspect_resources.decompress(source, d)
+                        growths[path] = max(len(raw) - len(plain), 0)
+                        files[path] = _queueing_recompress(raw, source, d)
+                        if path.endswith(".pack.zs"):
+                            for member, growth in rc.pack_member_growths(plain, raw).items():
+                                if rc.allocation(rest_raw, member) is not None:
+                                    growths[member] = max(growths.get(member, 0), growth)
+
+                def _flushing_grow_resource_table(
+                    files: dict[str, bytes],
+                    growths: dict[str, int],
+                    new_sizes: dict[str, int],
+                    read_fn: Callable[..., bytes],
+                    d: dict[str, bytes],
+                ) -> list[dict[str, Any]]:
+                    # Flush ALL queued raw_maps + PHYSICS + extra_raw + new_files placeholders in ONE parallel Zstd burst!
+                    if pending_zstd:
+                        if not zstd_engine_holder:
+                            zstd_engine_holder.append(_ParallelZstdRecompressor(d, sess.topo))
+                        real_jobs: list[tuple[str, bytes, bytes]] = []
+                        for f_path, f_val in list(files.items()):
+                            if len(f_val) == 24 and f_val.startswith(b"__ZSTD_PENDING__") and f_val in pending_zstd:
+                                raw_b, orig_b = pending_zstd[f_val]
+                                real_jobs.append((f_path, raw_b, orig_b))
+                        pending_zstd.clear()
+                        if real_jobs:
+                            files.update(zstd_engine_holder[0].compress_batch(real_jobs))
+
+                    rc.recompress = _immediate_recompress
+                    try:
+                        return orig_rc_grow(files, growths, new_sizes, read_fn, d)
+                    finally:
+                        rc.recompress = _queueing_recompress
+
+                def _fast_complete_event_info(
+                    extra_raw: dict[str, bytes],
+                    nup_obj: Any,
+                    members: dict[str, Any],
+                    d: dict[str, bytes],
+                    read_fn: Callable[..., bytes],
+                ) -> dict[str, Any]:
+                    from oot_rando.patching import event_info
+
+                    skips_out: dict[str, Any] = {}
+                    changed_flows = {
+                        fn: sess.materialize(raw_v)
+                        for p, raw_v in extra_raw.items()
+                        if (fn := event_info.flow_name(p))
+                    }
+                    if not changed_flows:
+                        return skips_out
+
+                    vanilla_cache: dict[str, bytes | None] = {}
+
+                    def vanilla_flow(name: str) -> bytes | None:
+                        if name not in vanilla_cache:
+                            fp = event_info.flow_path(name)
+                            vanilla_cache[name] = (
+                                inspect_resources.decompress(nup_obj.read(members[fp]), d)
+                                if fp in members
+                                else None
+                            )
+                        return vanilla_cache[name]
+
+                    batch_items = [
+                        (name, mod_raw, vanilla_flow(name))
+                        for name, mod_raw in sorted(changed_flows.items())
+                    ]
+                    summarized = sess.pool.map_slices(_event_summary_batch_worker, batch_items, None)
+                    mod_sums: dict[str, tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]] = {}
+                    van_sums: dict[str, tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]] = {}
+                    for name, m_sum, v_sum in summarized:
+                        mod_sums[name] = m_sum
+                        van_sums[name] = v_sum
+
+                    def get_van_sum(name: str) -> tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]:
+                        hit = van_sums.get(name)
+                        if hit is None:
+                            hit = _summarize_flow_raw(vanilla_flow(name))
+                            van_sums[name] = hit
+                        return hit
+
+                    def get_now_sum(name: str) -> tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]:
+                        hit = mod_sums.get(name)
+                        if hit is not None:
+                            return hit
+                        return get_van_sum(name)
+
+                    added_calls: dict[tuple[str, str], set[tuple[str, str]]] = {}
+                    for name in changed_flows:
+                        m_names, m_map = mod_sums[name]
+                        _, v_map = van_sums[name]
+                        for entry in m_names:
+                            c_diff = m_map[entry][0] - v_map.get(entry, (set(), set()))[0]
+                            if c_diff:
+                                added_calls[(name, entry)] = c_diff
+
+                    def _reach_trans(
+                        start_call: tuple[str, str],
+                        sum_getter: Callable[[str], tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]],
+                        memo: dict[tuple[str, str], tuple[set[tuple[str, str]], set[str]]],
+                    ) -> set[str]:
+                        seen: set[tuple[str, str]] = set()
+                        stack = [start_call]
+                        events: set[str] = set()
+                        while stack:
+                            call = stack.pop()
+                            if call in seen or call == event_info.SWITCH_CALL:
+                                continue
+                            seen.add(call)
+                            walk = memo.get(call)
+                            if walk is None:
+                                walk = sum_getter(call[0])[1].get(call[1], (set(), set()))
+                                memo[call] = walk
+                            calls_s, trans_s = walk
+                            events |= trans_s
+                            stack.extend(calls_s - seen)
+                        return events
+
+                    memo_now: dict[tuple[str, str], tuple[set[tuple[str, str]], set[str]]] = {}
+                    memo_before: dict[tuple[str, str], tuple[set[tuple[str, str]], set[str]]] = {}
+                    added_events: dict[tuple[str, str], set[str]] = {}
+                    for name in changed_flows:
+                        for entry in mod_sums[name][0]:
+                            t_diff = (
+                                _reach_trans((name, entry), get_now_sum, memo_now)
+                                - _reach_trans((name, entry), get_van_sum, memo_before)
+                            )
+                            if t_diff:
+                                added_events[(name, entry)] = t_diff
+
+                    current_named = lambda name: changed_flows.get(name) or vanilla_flow(name)
+                    es_root = inspect_resources.Byml(inspect_resources.decompress(read_fn(rc.EVENT_SETTINGS), d)).root
+                    if added_calls:
+                        extra_raw[event_info.GAME_ANALYZED_EVENT_INFO], skips_out["subflow_dependencies"] = (
+                            event_info.add_subflow_dependencies(
+                                extra_raw.get(event_info.GAME_ANALYZED_EVENT_INFO)
+                                or inspect_resources.decompress(read_fn(event_info.GAME_ANALYZED_EVENT_INFO), d),
+                                es_root,
+                                added_calls,
+                                current_named,
+                            )
+                        )
+                    if added_events:
+                        info_source = (
+                            extra_raw.get(event_info.GAME_ANALYZED_EVENT_INFO)
+                            or inspect_resources.decompress(read_fn(event_info.GAME_ANALYZED_EVENT_INFO), d)
+                        )
+                        extra_raw[event_info.GAME_ANALYZED_EVENT_INFO], skips_out["child_events"] = (
+                            event_info.add_child_events(
+                                info_source,
+                                es_root,
+                                added_events,
+                                current_named,
+                            )
+                        )
                     return skips_out
 
-                vanilla_cache: dict[str, bytes | None] = {}
+                rc.source_reader = _fast_source_reader
+                rc.scan_world = _fast_scan_world
+                rc.complete_event_info = _fast_complete_event_info
+                rc.recompress = _queueing_recompress
+                rc.compress_changed = _fast_compress_changed
+                rc.grow_resource_table = _flushing_grow_resource_table
+                try:
+                    return fallback_fn(nup_path, output, settings, progress=progress, save_seed_id=save_seed_id)
+                finally:
+                    rc.source_reader = orig_rc_source_reader
+                    rc.scan_world = orig_rc_scan_world
+                    rc.complete_event_info = orig_rc_complete_event_info
+                    rc.recompress = orig_rc_recompress
+                    rc.compress_changed = orig_rc_compress_changed
+                    rc.grow_resource_table = orig_rc_grow
 
-                def vanilla_flow(name: str) -> bytes | None:
-                    if name not in vanilla_cache:
-                        fp = event_info.flow_path(name)
-                        vanilla_cache[name] = (
-                            inspect_resources.decompress(nup_obj.read(members[fp]), d)
-                            if fp in members
-                            else None
-                        )
-                    return vanilla_cache[name]
-
-                batch_items = [
-                    (name, mod_raw, vanilla_flow(name))
-                    for name, mod_raw in sorted(changed_flows.items())
-                ]
-                summarized = sess.pool.map_slices(_event_summary_batch_worker, batch_items, None)
-                mod_sums: dict[str, tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]] = {}
-                van_sums: dict[str, tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]] = {}
-                for name, m_sum, v_sum in summarized:
-                    mod_sums[name] = m_sum
-                    van_sums[name] = v_sum
-
-                def get_van_sum(name: str) -> tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]:
-                    hit = van_sums.get(name)
-                    if hit is None:
-                        hit = _summarize_flow_raw(vanilla_flow(name))
-                        van_sums[name] = hit
-                    return hit
-
-                def get_now_sum(name: str) -> tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]:
-                    hit = mod_sums.get(name)
-                    if hit is not None:
-                        return hit
-                    return get_van_sum(name)
-
-                added_calls: dict[tuple[str, str], set[tuple[str, str]]] = {}
-                for name in changed_flows:
-                    m_names, m_map = mod_sums[name]
-                    _, v_map = van_sums[name]
-                    for entry in m_names:
-                        c_diff = m_map[entry][0] - v_map.get(entry, (set(), set()))[0]
-                        if c_diff:
-                            added_calls[(name, entry)] = c_diff
-
-                def _reach_trans(
-                    start_call: tuple[str, str],
-                    sum_getter: Callable[[str], tuple[list[str], dict[str, tuple[set[tuple[str, str]], set[str]]]]],
-                    memo: dict[tuple[str, str], tuple[set[tuple[str, str]], set[str]]],
-                ) -> set[str]:
-                    seen: set[tuple[str, str]] = set()
-                    stack = [start_call]
-                    events: set[str] = set()
-                    while stack:
-                        call = stack.pop()
-                        if call in seen or call == event_info.SWITCH_CALL:
-                            continue
-                        seen.add(call)
-                        walk = memo.get(call)
-                        if walk is None:
-                            walk = sum_getter(call[0])[1].get(call[1], (set(), set()))
-                            memo[call] = walk
-                        calls_s, trans_s = walk
-                        events |= trans_s
-                        stack.extend(calls_s - seen)
-                    return events
-
-                memo_now: dict[tuple[str, str], tuple[set[tuple[str, str]], set[str]]] = {}
-                memo_before: dict[tuple[str, str], tuple[set[tuple[str, str]], set[str]]] = {}
-                added_events: dict[tuple[str, str], set[str]] = {}
-                for name in changed_flows:
-                    for entry in mod_sums[name][0]:
-                        t_diff = (
-                            _reach_trans((name, entry), get_now_sum, memo_now)
-                            - _reach_trans((name, entry), get_van_sum, memo_before)
-                        )
-                        if t_diff:
-                            added_events[(name, entry)] = t_diff
-
-                current_named = lambda name: changed_flows.get(name) or vanilla_flow(name)
-                es_root = inspect_resources.Byml(inspect_resources.decompress(read_fn(rc.EVENT_SETTINGS), d)).root
-                if added_calls:
-                    extra_raw[event_info.GAME_ANALYZED_EVENT_INFO], skips_out["subflow_dependencies"] = (
-                        event_info.add_subflow_dependencies(
-                            extra_raw.get(event_info.GAME_ANALYZED_EVENT_INFO)
-                            or inspect_resources.decompress(read_fn(event_info.GAME_ANALYZED_EVENT_INFO), d),
-                            es_root,
-                            added_calls,
-                            current_named,
-                        )
-                    )
-                if added_events:
-                    info_source = (
-                        extra_raw.get(event_info.GAME_ANALYZED_EVENT_INFO)
-                        or inspect_resources.decompress(read_fn(event_info.GAME_ANALYZED_EVENT_INFO), d)
-                    )
-                    extra_raw[event_info.GAME_ANALYZED_EVENT_INFO], skips_out["child_events"] = (
-                        event_info.add_child_events(
-                            info_source,
-                            es_root,
-                            added_events,
-                            current_named,
-                        )
-                    )
-                return skips_out
-
-            rc.source_reader = _fast_source_reader
-            rc.scan_world = _fast_scan_world
-            rc.complete_event_info = _fast_complete_event_info
-            rc.recompress = _queueing_recompress
-            rc.compress_changed = _fast_compress_changed
-            rc.grow_resource_table = _flushing_grow_resource_table
-            try:
-                return fallback_fn(nup_path, output, settings, progress=progress, save_seed_id=save_seed_id)
-            finally:
-                rc.source_reader = orig_rc_source_reader
-                rc.scan_world = orig_rc_scan_world
-                rc.complete_event_info = orig_rc_complete_event_info
-                rc.recompress = orig_rc_recompress
-                rc.compress_changed = orig_rc_compress_changed
-                rc.grow_resource_table = orig_rc_grow
-
-    except (ValueError, FillError, FileNotFoundError, PermissionError):
-        # Deterministic user/logic validation errors propagate normally without re-running twice
-        raise
-    except Exception:
-        # Automatic zero-risk fallback to baseline pure-Python generator if output was not created yet
-        if out_path.exists():
+        except (ValueError, FillError, FileNotFoundError, PermissionError):
+            # Deterministic user/logic validation errors propagate normally without re-running twice
             raise
-        if progress:
-            progress("Hardware seed accelerator encountered an unexpected issue; falling back to baseline Python generator…")
-        return fallback_fn(nup_path, output, settings, progress=progress, save_seed_id=save_seed_id)
+        except Exception:
+            # Automatic zero-risk fallback to baseline pure-Python generator if output was not created yet
+            if out_path.exists():
+                raise
+            if progress:
+                progress("Hardware seed accelerator encountered an unexpected issue; falling back to baseline Python generator…")
+            return fallback_fn(nup_path, output, settings, progress=progress, save_seed_id=save_seed_id)
+    finally:
+        _ACCEL_SESSION_LOCK.release()
