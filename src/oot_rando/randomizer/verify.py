@@ -801,8 +801,32 @@ def verify(nup_path, seed_dir):
             expected, carpenters = gerudo_fortress.carpenters_at_every_step(expected)
             if carpenters != gerudo_story['spirit_carpenters']:
                 raise ValueError('Unexpected carpenter schedules in the Spirit quest.')
+        if 'threads_of_time' in gerudo_story:
+            from oot_rando.patching import threads_of_time
+            expected, _ = threads_of_time.add_challenges(expected, threads_of_time.plan(drawn))
         if out(lost_dog.CHALLENGES) != expected or gerudo_story['lost_dog_quest'] != details:
             raise ValueError('Unexpected lost dog quest dependency.')
+        report['story_fixes'] = report.get('story_fixes', 0) + 1
+    if 'threads_of_time' in gerudo_story:
+        # Threads of Time tracker: the menu panels, rows and texts rebuilt from the options.
+        from oot_rando.patching import threads_of_time
+        from oot_rando.patching.quest_guard import CHALLENGES as tot_challenges
+        tot_layout = threads_of_time.plan(drawn)
+        tot_story = gerudo_story['threads_of_time']
+        if 'lost_dog_quest' not in gerudo_story:
+            expected, _ = threads_of_time.add_challenges(
+                decompress(nup.read(members[tot_challenges]), d), tot_layout)
+            if out(tot_challenges) != expected:
+                raise ValueError('Unexpected Threads of Time challenges.')
+        if (not threads_of_time.applied(sarc(out(threads_of_time.MENU_PACK))[threads_of_time.MENU_FILE], tot_layout)
+                or tot_story.get('menu', {}).get('panels') != threads_of_time.challenge_ids(tot_layout)):
+            raise ValueError('Threads of Time menu differs from the options.')
+        from oot_rando.formats import msbt as tot_msbt
+        for mpath in sorted(m for m in members if m.startswith('Mals/') and '.Product.110.' in m):
+            texts = sarc(out(mpath))
+            for challenge in threads_of_time.challenge_ids(tot_layout):
+                if tot_msbt.load(texts[threads_of_time.text_file(challenge)]).get('Name') is None:
+                    raise ValueError(f'Missing Threads of Time text {challenge} in {mpath}')
         report['story_fixes'] = report.get('story_fixes', 0) + 1
     completed_unlock_flow = None
     if 'freed' in openings.get('gerudo_fortress', {}):
