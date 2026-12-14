@@ -74,10 +74,10 @@ from oot_rando.patching.soul_adapter import RSDB_FILES
 from oot_rando.patching.soul_adapter import build_soul_files
 from oot_rando.patching.soul_adapter import presence_changes
 
-GENERATOR_VERSION = '0.12.47'  # Character gifts, minigames and child trading shuffled by default.
+GENERATOR_VERSION = '0.12.48'  # Threads of Time tracker; Kokiri Sword vanilla and forest closed by default.
 ADAPTER_VERSION = 'ap-glitchless-v5'   # v5: progressive tokens (every copy gives the next level)
 # Increment when romfs/actor/item patches change within the same __version__.
-PATCH_REVISION = 44
+PATCH_REVISION = 45
 ADULT_MAP = MAP.replace('_Child_', '_Adult_')
 # The amiibo menu: given by Kaepora's first field arrival, now never played
 # (patching/owl_advice.py, FIELD_ARRIVAL_POUCH). Level-1 Bullet Bag and Quiver
@@ -1076,6 +1076,19 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, *, _b
             grave_map = raw_maps[dampe_exit.MAP] if dampe_exit.MAP in raw_maps else decompress(read(dampe_exit.MAP), d)
             raw_maps[dampe_exit.MAP], story['dampe_exit'] = dampe_exit.add_block(
                 grave_map, decompress(read(dampe_exit.TEMPLATE_MAP), d))
+            # Threads of Time: the challenge menu becomes a dungeon item tracker (patching/threads_of_time.py).
+            from oot_rando.patching import threads_of_time as tot
+            from oot_rando.patching.quest_guard import CHALLENGES as TOT_CHALLENGES
+            tot_layout = tot.plan(full['options'])
+            tot_report = {}
+            extra_raw[TOT_CHALLENGES], tot_report['challenges'] = tot.add_challenges(
+                extra_raw.get(TOT_CHALLENGES) or decompress(read(TOT_CHALLENGES), d), tot_layout)
+            extra_raw[GAMEDATA], tot_report['gamedata'] = tot.add_gamedata(extra_raw[GAMEDATA], tot_layout)
+            extra_raw[tot.MENU_PACK], tot_report['menu'] = tot.edit_menu_pack(
+                extra_raw.get(tot.MENU_PACK) or decompress(read(tot.MENU_PACK), d), tot_layout)
+            for path in sorted(m for m in members if m.startswith('Mals/') and '.Product.110.' in m):
+                extra_raw[path] = tot.add_texts(extra_raw.get(path) or decompress(read(path), d), tot_layout)
+            story['threads_of_time'] = tot_report
         elif start_values:
             check_start_values(extra_raw[GAMEDATA], start_values)
             extra_raw[opening] = add_start_values(extra_raw[opening], 'RandoCollected_Event3', start_values)
@@ -1520,6 +1533,13 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, *, _b
             growths[path] = growth
             compress(path, raw, source)
         compress_changed(extra_raw, files, growths, read, d)
+        from oot_rando.patching import threads_of_time
+        if threads_of_time.MENU_PACK in extra_raw:
+            # The parsed menu table needs room beyond its bytes (patching/threads_of_time.py).
+            menu_before = allocation(decompress(read(RESTBL), d), threads_of_time.MENU_FILE)
+            if menu_before is not None:
+                growths[threads_of_time.MENU_FILE] = threads_of_time.menu_growth(
+                    menu_before, growths.get(threads_of_time.MENU_FILE, 0))
         if rsdb_tag.RSDB_TAG in growths:
             growths[rsdb_tag.RSDB_TAG] += 0x10000
         for path, raw in sorted(plain_raw.items()):

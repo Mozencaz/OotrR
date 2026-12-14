@@ -290,7 +290,8 @@ OPTIONS = [
     Option('shuffle_chests', 'Items', 'Content of every chest (major items included)',
            ((False, OK), (True, OK)), True, 'Shuffles items across dungeon, grotto, and overworld chests.',
            kind='bool'),
-    Option('shuffle_kokiri_sword', 'Items', 'Shuffle the Kokiri Sword', ((False, OK), (True, OK)), True,
+    # Vanilla by default (Ryan 13/12): the Kokiri Sword stays in its chest, as in Archipelago.
+    Option('shuffle_kokiri_sword', 'Items', 'Shuffle the Kokiri Sword', ((False, OK), (True, OK)), False,
            'Shuffles the Kokiri Sword into the item pool and places another item in its Kokiri Forest chest.',
            kind='bool'),
     Option('shuffle_remake_items', 'Items', 'Shuffle remake-only Deku seeds and jars',

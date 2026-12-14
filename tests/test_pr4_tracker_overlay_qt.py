@@ -706,10 +706,23 @@ class TestPr4TrackerOverlayAndQt(unittest.TestCase):
             self.assertEqual(store.active_name(), "Race")
             self.assertTrue(json_target.is_file())
 
-            # 4. NewSeedPageQt YAML import applies open_forest to checkbox and clamps partial big_poe_count: 3
+            # 4. NewSeedPageQt starts with open_forest unticked (closed by default since 0.12.48),
+            #    and YAML import applies open_forest to checkbox and clamps partial big_poe_count: 3
             st = self._make_state(base / "state")
             ns_page = NewSeedPageQt(st)
             self.addCleanup(ns_page.close)
+            self.assertFalse(ns_page._game_cbs["open_forest"].isChecked())
+
+            open_yaml = base / "player_open.yaml"
+            open_yaml.write_text(
+                "name: Link\ngame: OoT Remake\nOoT Remake:\n  open_forest: open\n",
+                encoding="utf-8",
+            )
+            with (
+                mock.patch.object(native_dialogs, "ask_open_file", return_value=str(open_yaml)),
+                mock.patch("oot_rando.gui_qt.new_seed_page_qt.QMessageBox.information"),
+            ):
+                ns_page._import_settings_or_yaml_file()
             self.assertTrue(ns_page._game_cbs["open_forest"].isChecked())
 
             yaml_path = base / "player.yaml"

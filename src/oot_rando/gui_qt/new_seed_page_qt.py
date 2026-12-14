@@ -1093,7 +1093,7 @@ class NewSeedPageQt(QWidget):
                         cb = QCheckBox("", row_wrap)
                         cb.setObjectName("RightCheckBox")
                         cb.setAccessibleName(text)
-                        cb.setChecked(key == "open_forest" or (key == "skulltulas_always_present" and self.state.skulltulas_always_present))
+                        cb.setChecked(key == "skulltulas_always_present" and self.state.skulltulas_always_present)
                         if key == "skulltulas_always_present":
                             cb.toggled.connect(lambda v: self.state.write_app_state(skulltulas_always_present=bool(v)))
                         self._game_cbs[key] = cb
@@ -1959,7 +1959,7 @@ class NewSeedPageQt(QWidget):
             seed=seed_text,
             randomize_chests=False,
             avoid_vanilla=True,
-            open_forest=self._game_cbs["open_forest"].isChecked() if "open_forest" in self._game_cbs else True,
+            open_forest=self._game_cbs["open_forest"].isChecked() if "open_forest" in self._game_cbs else False,
             economy_preset=economy_preset,
             custom_rupee_replacements=custom_rupees,
             skip_locked_cutscenes=self._manual_skip_values()[0],
@@ -2090,7 +2090,7 @@ class NewSeedPageQt(QWidget):
         econ_combo = self._game_combos.get("economy_preset")
         economy_preset = str(econ_combo.currentData() or DEFAULT_ECONOMY_PRESET) if econ_combo is not None else DEFAULT_ECONOMY_PRESET
         return {
-            "open_forest": self._game_cbs["open_forest"].isChecked() if "open_forest" in self._game_cbs else True,
+            "open_forest": self._game_cbs["open_forest"].isChecked() if "open_forest" in self._game_cbs else False,
             "skulltulas_always_present": self._game_cbs["skulltulas_always_present"].isChecked() if "skulltulas_always_present" in self._game_cbs else False,
             "economy_preset": economy_preset,
             "skip_locked_cutscenes": self._manual_skip_values()[0],
