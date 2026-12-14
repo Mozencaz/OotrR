@@ -113,3 +113,6 @@ class NativeBugDropTests(unittest.TestCase):
                           sarc(new[f'Pack/Actor/{alias}.pack.zs'][0]))
             for name in ('ActorInfo', 'GameActorInfo'):
                 self.assertIn(alias, {r['__RowId'] for r in byml.load(modified[RSDB_FILES[name]])['root']})
+            sarc_len = len(new[f'Pack/Actor/{alias}.pack.zs'][0])
+            actor_rows = {r['__RowId']: r for r in byml.load(modified[RSDB_FILES['ActorInfo']])['root']}
+            self.assertGreaterEqual(actor_rows[alias]['InstanceHeapSize'], sarc_len * 2 + 0x40000)

@@ -344,10 +344,17 @@ def placements_for(settings):
 
 def source_reader(nup, members, sources):
     """``read(path, expected_sha256=None)``: a resource of the game; its hash is recorded in ``sources``."""
+    cache = {}
+
     def read(path, expected=None):
-        data = nup.read(members[path])
-        sources[path] = sha256(data)
-        if expected and sources[path] != expected:
+        hit = cache.get(path)
+        if hit is None:
+            data = nup.read(members[path])
+            hit = (data, sha256(data))
+            cache[path] = hit
+        data, digest = hit
+        sources[path] = digest
+        if expected and digest != expected:
             raise ValueError(f'Unexpected source resource: {path}')
         return data
     return read
@@ -659,10 +666,11 @@ def generate(nup_path, output, settings, progress=None, save_seed_id=None, *, _b
             extra_raw[link_goron.SCHEDULES], story['link_goron_rolling'] = link_goron.stunnable_before_intro(
                 extra_raw.get(link_goron.SCHEDULES) or decompress(read(link_goron.SCHEDULES), d))
             npc_gifts = {}
+            placements_by_id = {p['id']: p for p in full['placements']}
             for key, location in (('goron', 'GC Rolling Goron as Adult'), ('zora', 'ZD King Zora Thawed'),
                                   ('big_poes', 'Market 10 Big Poes'), ('potion_bottle', 'Market Potion Shop Bottle')):
                 gid = 'npc#' + location
-                placement = next((p for p in full['placements'] if p['id'] == gid), None)
+                placement = placements_by_id.get(gid)
                 if placement:
                     npc_gifts[key] = {'actor': placement['after'], 'flag': full['matches'][gid]['tracking_flag']}
             if npc_gifts:
@@ -1510,14 +1518,16 @@ def _build_full(nup, dictionaries_, members, settings, raw_maps, sources, read, 
         plan, maps, keep_when_full=rando_options.stored_value(settings.full, 'keep_minor_when_full'))
     repeatable_actors = {r['actor'] for r in repeatables}
     plan['repeatables'] = repeatables
+    spoiler_rows_by_id = defaultdict(list)
+    for row in plan['spoiler']:
+        spoiler_rows_by_id[row['id']].append(row)
     for record in repeatables:
         plan['matches'][record['id']]['tracking_flag'] = record['flag']
         if record.get('seen_flag'):   # a rupee or heart kept for later (full pouch) has dropped
             plan['matches'][record['id']]['seen_flag'] = record['seen_flag']
-        for row in plan['spoiler']:
-            if row['id'] == record['id']:
-                row['reward_actor'] = row['actor']
-                row['actor'] = record['actor']
+        for row in spoiler_rows_by_id.get(record['id'], ()):
+            row['reward_actor'] = row['actor']
+            row['actor'] = record['actor']
     changes, event_changes, lifts = defaultdict(list), defaultdict(list), defaultdict(dict)
     # Unshuffled sources of a fixed progressive level give a token too (full_randomizer.native_sources).
     natives = plan['progressive']['natives']

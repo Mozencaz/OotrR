@@ -160,7 +160,8 @@ def apply(raw_maps, modified, new, read_raw, repeatables, world_placements):
                     clone = sarc(new[actor_path(current_actor)][0])
                     settings = _root(clone, '?' + actor_param(current_actor))
                 clone[actor_param(actor)] = dump(settings)
-                new[dest] = byml.build_sarc(add_reward(clone, actor, reward, tables)), src_path
+                sarc_bytes = byml.build_sarc(add_reward(clone, actor, reward, tables))
+                new[dest] = sarc_bytes, src_path
                 for name in ('ActorInfo', 'GameActorInfo'):
                     resource = RSDB_FILES[name]
                     if resource not in documents:
@@ -170,7 +171,10 @@ def apply(raw_maps, modified, new, read_raw, repeatables, world_placements):
                     row = copy.deepcopy(rows[name][current_actor])
                     row['__RowId'] = actor
                     if name == 'ActorInfo':
-                        row['InstanceHeapSize'] = row.get('InstanceHeapSize', 0) + 0x10000
+                        row['InstanceHeapSize'] = max(
+                            row.get('InstanceHeapSize', 0) + 0x10000,
+                            len(sarc_bytes) * 2 + 0x40000,
+                        )
                     documents[resource]['root'].append(row)
             after['Gyaml'] = actor
             del dynamic[DROP_ACTOR]

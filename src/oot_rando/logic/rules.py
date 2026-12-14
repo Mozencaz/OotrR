@@ -543,40 +543,83 @@ class Logic:
         Locations absent from ``placements`` hold nothing. Returns
         ``(state, collected, spheres)``.
         """
+        _ = record_spheres
         state = state or self.new_state()
         collected = set()
         spheres = []
+
+        # Pre-filter active locations once per sweep so later spheres never rescan absent/collected checks.
+        reg_pending = {}
+        for region_name, region_data in self.regions.items():
+            locs = [(loc, rule) for loc, rule in region_data['locations'] if loc in placements]
+            if locs:
+                reg_pending[region_name] = locs
+        virt_pending = [(name, members) for name, members in self.virtual.items() if name in placements]
+        vrule_pending = [
+            (name, rule) for name, rule in getattr(self, 'virtual_rules', {}).items() if name in placements
+        ]
+
+        reached_c = state.reached['child']
+        reached_a = state.reached['adult']
+        counts = state.counts
+
         while True:
             self._expand_regions(state)
-            new = []
-            for region_name in sorted(state.reached['child'] | state.reached['adult']):
-                for location, rule in self.regions[region_name]['locations']:
-                    if location in collected or location not in placements:
-                        continue
-                    for age in ('child', 'adult'):
-                        if region_name in state.reached[age] and rule(state, state.counts, age):
-                            new.append(location)
-                            break
-            # The state does not change during this pass: memoize member access
-            # (area-wide virtual locations share hundreds of AP members).
-            access = {}
-
-            def reachable(member):
-                if member not in access:
-                    access[member] = self.accessible(state, member)
-                return access[member]
-
-            for name, members in self.virtual.items():
-                if name in collected or name not in placements:
+            new_set = set()
+            for region_name in list(reached_c | reached_a):
+                locs = reg_pending.get(region_name)
+                if not locs:
                     continue
-                if all(reachable(member) for member in members):
-                    new.append(name)
-            new = sorted(set(new))
-            if not new:
+                in_c = region_name in reached_c
+                in_a = region_name in reached_a
+                still_uncollected = []
+                for location, rule in locs:
+                    if (in_c and rule(state, counts, 'child')) or (in_a and rule(state, counts, 'adult')):
+                        new_set.add(location)
+                    else:
+                        still_uncollected.append((location, rule))
+                if still_uncollected:
+                    reg_pending[region_name] = still_uncollected
+                else:
+                    del reg_pending[region_name]
+
+            if virt_pending:
+                # The state does not change during this pass: memoize member access
+                # (area-wide virtual locations share hundreds of AP members).
+                access = {}
+                accessible_fn = self.accessible
+                next_virts = []
+                for name, members in virt_pending:
+                    ok_all = True
+                    for member in members:
+                        res = access.get(member)
+                        if res is None:
+                            res = accessible_fn(state, member)
+                            access[member] = res
+                        if not res:
+                            ok_all = False
+                            break
+                    if ok_all:
+                        new_set.add(name)
+                    else:
+                        next_virts.append((name, members))
+                virt_pending = next_virts
+
+            if vrule_pending:
+                next_vrules = []
+                for name, rule in vrule_pending:
+                    if rule(state, counts, 'child'):
+                        new_set.add(name)
+                    else:
+                        next_vrules.append((name, rule))
+                vrule_pending = next_vrules
+
+            if not new_set:
                 break
+            new = sorted(new_set)
             spheres.append(new)
+            collected.update(new)
             for location in new:
-                collected.add(location)
                 item = placements[location]
                 if item:
                     state.add(item)
