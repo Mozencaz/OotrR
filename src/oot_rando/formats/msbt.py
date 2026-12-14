@@ -55,6 +55,16 @@ class Msbt:
         self.labels[label] = len(self.texts)
         self.texts.append(PAGE_BREAK.join(raws) + b'\0')
 
+    def put_raw(self, label, raw):
+        """Set ``label`` (new or existing) to ``raw`` UTF-8 bytes, control tags allowed
+        (built by the caller), without the final NUL."""
+        index = self.labels.get(label)
+        if index is None:
+            self.labels[label] = len(self.texts)
+            self.texts.append(raw + b'\0')
+        else:
+            self.texts[index] = raw + b'\0'
+
     def add_copy(self, label, source):
         """Add a new label holding the text of label ``source`` (control tags included)."""
         if label in self.labels:

@@ -459,6 +459,7 @@ class Application(PartiesPage):
         self.options = {name: tk.BooleanVar(value=True) for name, _ in OPTIONS}
         self.options['skulltulas_always_present'].set(False)
         self.options['auto_skip_cutscenes'].set(False)
+        self.options['open_forest'].set(False)   # forest closed by default (Ryan 13/12)
         self.manual_skip = tk.BooleanVar(value=True)
         self.bind_manual_skip()
         self.categories = {name: tk.BooleanVar(value=False) for name in CATEGORIES}

@@ -300,7 +300,8 @@ OPTIONS = [
            (('strict', 'Strict (safe)', OK), ('scene', 'By zone (heuristic)', OK)), 'strict',
            'Strict: progression only goes into identified chests. By zone: more chests, '
            'with the strictest access rule of the zone.', experimental=('scene',)),
-    Option('shuffle_kokiri_sword', 'Items', 'Shuffle the Kokiri Sword', ((False, OK), (True, OK)), True,
+    # Vanilla by default (Ryan 13/12): the Kokiri Sword stays in its chest, as in Archipelago.
+    Option('shuffle_kokiri_sword', 'Items', 'Shuffle the Kokiri Sword', ((False, OK), (True, OK)), False,
            kind='bool', experimental=(True,)),
     Option('shuffle_remake_items', 'Items', 'Shuffle remake-only Deku seeds and jars',
            ((False, OK), (True, OK)), True, 'Items absent from the AP logic: moved as filler.', kind='bool'),

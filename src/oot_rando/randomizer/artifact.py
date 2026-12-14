@@ -35,7 +35,8 @@ ACCEPTED_GENERATORS = (
     ('0.12.44', 'ap-glitchless-v5'),
     ('0.12.45', 'ap-glitchless-v5'),
     ('0.12.46', 'ap-glitchless-v5'),
-    ('0.12.47', 'ap-glitchless-v5'))
+    ('0.12.47', 'ap-glitchless-v5'),
+    ('0.12.48', 'ap-glitchless-v5'))
 
 
 QOL_FOLDER = 'OoT_QoL'
