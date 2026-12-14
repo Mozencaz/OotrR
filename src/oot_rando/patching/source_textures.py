@@ -696,6 +696,7 @@ def collect_skulltula_source_records(plan, maps, raw_maps, options=None):
     Triforce banners only when overworld Skulltulas are randomized
     (``tokensanity in ('overworld', 'all')``).
     """
+    from oot_rando.formats.inspect_resources import Byml
     from oot_rando.logic.rando_options import is_standalone_forging
 
     opts = options if isinstance(options, dict) else ((plan or {}).get('settings') or {})
@@ -709,12 +710,18 @@ def collect_skulltula_source_records(plan, maps, raw_maps, options=None):
         if skip_castle and '/HyruleCastle/' in res:
             continue
         if res in raw_maps and raw_maps[res] is not None:
-            root = codec.load(raw_maps[res])['root']
+            raw_b = raw_maps[res]
+            if isinstance(raw_b, (bytes, bytearray)) and raw_b[:2] in (b'YB', b'BY') and b'Enemy_Skulltula_Gold' not in raw_b:
+                continue
+            root = Byml(raw_b).root
         else:
             entry = maps[res]
             root = entry.get('root')
             if root is None and entry.get('raw') is not None:
-                root = codec.load(entry['raw'])['root']
+                raw_b = entry['raw']
+                if isinstance(raw_b, (bytes, bytearray)) and raw_b[:2] in (b'YB', b'BY') and b'Enemy_Skulltula_Gold' not in raw_b:
+                    continue
+                root = Byml(raw_b).root
         if not isinstance(root, dict):
             continue
         actors = root.get('Actors', ())

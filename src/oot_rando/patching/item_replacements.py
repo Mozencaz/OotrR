@@ -232,7 +232,7 @@ def _identity(index, actor):
 
 
 def patch_map_items(raw, path, replacements, required_derived=None, replacement_cycle=None, vanilla=None,
-                    owned=frozenset(), excluded_hashes=frozenset(), record=None):
+                    owned=frozenset(), excluded_hashes=frozenset(), record=None, *, parsed_actors=None):
     """Replace item actors in map pickups, object drops, and scrub item fields.
 
     ``vanilla``: the game's own map; a value that differs from it was written by
@@ -244,14 +244,18 @@ def patch_map_items(raw, path, replacements, required_derived=None, replacement_
         return raw, 0
     replacement_cycle = replacement_cycle or ReplacementCycle(replacements)
     try:
-        root = Byml(raw).root
-        original = root if vanilla is None or vanilla == raw else Byml(vanilla).root
+        root_actors = Byml(raw).root.get('Actors', []) if parsed_actors is None else parsed_actors
+        orig_actors = (
+            root_actors
+            if vanilla is None or vanilla == raw
+            else Byml(vanilla).root.get('Actors', [])
+        )
     except (IndexError, struct.error, ValueError) as error:
         raise ValueError(f'Failed to decode map BYML {path}: {error}') from error
     folder = path.split('/')[1] if len(path.split('/')) > 2 else ''
-    originals = {_identity(i, a): a for i, a in enumerate(original.get('Actors', [])) if isinstance(a, dict)}
+    originals = {_identity(i, a): a for i, a in enumerate(orig_actors) if isinstance(a, dict)}
     edits = []
-    for index, actor in enumerate(root.get('Actors', [])):
+    for index, actor in enumerate(root_actors):
         if not isinstance(actor, dict):
             continue
         ident = _identity(index, actor)
@@ -414,7 +418,7 @@ def apply_resource_replacements(members, raw_maps, extra_raw, dictionaries, read
         record = []
         changed, count = patch_map_items(current, path, replacements, required_derived, cycle,
                                          vanilla=originals[path], owned=owned, excluded_hashes=excluded,
-                                         record=record)
+                                         record=record, parsed_actors=parsed[path])
         if count:
             raw_maps[path] = changed
             records['maps'][path] = record
@@ -506,6 +510,9 @@ def _build_derived_actors(actors, members, extra_raw, new_files, dictionaries, r
 def _patch_drop_pack(raw, pack_path, replacements, replacement_cycle):
     from oot_rando.patching.repeatable_adapter import ACTOR_DROP_TYPE, RUPEE_DROP_TYPE
 
+    if isinstance(raw, (bytes, bytearray)) and raw[:4] == b'SARC' and b'DropActorName' not in raw:
+        return raw, 0, set()
+
     files = sarc(raw)
     changed = 0
     required_derived = set()
@@ -542,7 +549,7 @@ def _patch_drop_pack(raw, pack_path, replacements, replacement_cycle):
         patched = byml_codec.dump(document)
         if patched != member_raw:
             files[member] = patched
-    return byml_codec.build_sarc(files), changed, required_derived
+    return (byml_codec.build_sarc(files) if changed else raw), changed, required_derived
 
 
 def _patch_environment_drops(members, actors, extra_raw, new_files, dictionaries, read, replacements,
