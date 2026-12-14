@@ -159,7 +159,7 @@ class CastleLogic(unittest.TestCase):
         for skip in (False, True):
             with self.subTest(skip=skip):
                 options = dict(rando_options.defaults(), skip_child_zelda=skip, tokensanity='all',
-                               shuffle_quest_rewards=True)
+                               shuffle_quest_rewards=True, shuffle_child_trade='vanilla')
                 c = prepare(self.data, options, {}, [], 'castle-letter', True, extra=extra)
                 self.assertEqual(c.base.get(vname(LETTER)), None if skip else 'Zeldas Letter')
                 if skip:

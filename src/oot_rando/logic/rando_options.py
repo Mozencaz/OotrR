@@ -325,8 +325,9 @@ OPTIONS = [
            'Playing Epona\'s Song for a cow grants a randomized item the first time, then refills milk.',
            kind='bool'),
     Option('shuffle_ocarinas', 'Items', 'Ocarinas', ((False, OK), (True, NO_EVENT)), False, kind='bool'),
+    # Default Shuffled (Ryan 13/12), with character gifts: the Weird Egg and Zelda's Letter are checks.
     Option('shuffle_child_trade', 'Items', 'Child Trading',
-           (('vanilla', 'Vanilla', OK), ('shuffle', 'Shuffled', OK), ('skip_child_zelda', 'Skip Zelda', NO_EVENT)), 'vanilla',
+           (('vanilla', 'Vanilla', OK), ('shuffle', 'Shuffled', OK), ('skip_child_zelda', 'Skip Zelda', NO_EVENT)), 'shuffle',
            'Vanilla: Malon gives the Weird Egg, which hatches into the chicken, and Zelda gives her letter. '
            'Shuffled: the Weird Egg and Zelda\'s Letter are shuffled (Malon and Zelda give random items); the '
            'egg still hatches into the chicken. The masks stay vanilla. To be validated in game.',
@@ -345,8 +346,10 @@ OPTIONS = [
            (('off', 'Vanilla', OK), ('dungeons', 'Dungeons', OK), ('overworld', 'Overworld', OK),
             ('all', 'All', OK)), 'off',
            'Shuffles freestanding Pieces of Heart, hearts, and rupees lying in dungeons or the overworld.'),
+    # Default on (Ryan 12/12): the N64 randomizer always shuffles these rewards, and AP turns it
+    # on (archipelago/bridge.py).
     Option('shuffle_npc_gifts', 'Items', 'NPC gifts and minigames',
-           ((False, OK), (True, OK)), False,
+           ((False, OK), (True, OK)), True,
            PILOT + ' Out of scope: trades up to the Biggoron Sword, songs, boss rewards, '
            'child trade, cows, masks, great fairies.', kind='bool', experimental=(True,)),
     Option('adult_trade', 'Items', 'Adult Trading',
@@ -871,7 +874,8 @@ PRESETS = {
         'shuffle_rocks': True, 'shuffle_trees': True, 'shuffle_signs': True, 'shuffle_scrubs': 'low', 'shuffle_cows': True}},
     'prudent': {'label': 'Prudent (chests except keys, no souls)', 'values': {
         'shuffle_chests': True, 'shuffle_kokiri_sword': False, 'shuffle_mapcompass': 'vanilla',
-        'shuffle_smallkeys': 'vanilla', 'shuffle_bosskeys': 'vanilla', 'shuffle_enemy_spawns': 'off'}},
+        'shuffle_smallkeys': 'vanilla', 'shuffle_bosskeys': 'vanilla', 'shuffle_enemy_spawns': 'off',
+        'shuffle_npc_gifts': False, 'shuffle_child_trade': 'vanilla'}},
 }
 
 

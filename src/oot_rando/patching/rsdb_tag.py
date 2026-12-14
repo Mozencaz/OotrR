@@ -90,17 +90,28 @@ def actor_triple(actor: str) -> tuple[str, str, str]:
 def build_rank_table(bit_table: bytes | bytearray, n_entries: int, n_tags: int) -> bytes:
     """Build ``RSDB/Tag`` ``RankTable`` (per-tag cumulative popcount at 32-entry block boundaries)."""
     words_per_tag = (n_entries + 31) // 32
-    rank = bytearray(n_tags * words_per_tag * 4)
-    for t_idx in range(n_tags):
+    if words_per_tag <= 0 or n_tags <= 0:
+        return b''
+    block_counts = [[0] * words_per_tag for _ in range(n_tags)]
+    for byte_idx, byte_val in enumerate(bit_table):
+        if not byte_val:
+            continue
+        base_bpos = byte_idx << 3
+        while byte_val:
+            lsb = byte_val & -byte_val
+            bpos = base_bpos + lsb.bit_length() - 1
+            byte_val ^= lsb
+            entry_idx, t_idx = divmod(bpos, n_tags)
+            if entry_idx < n_entries:
+                block_counts[t_idx][entry_idx >> 5] += 1
+    pack_row = struct.Struct(f'<{words_per_tag}I').pack
+    rank = bytearray()
+    for row in block_counts:
         acc = 0
-        row_base = t_idx * words_per_tag
         for b in range(words_per_tag):
-            start = b * 32
-            end = min(n_entries, start + 32)
-            for i in range(start, end):
-                bpos = i * n_tags + t_idx
-                acc += (bit_table[bpos >> 3] >> (bpos & 7)) & 1
-            struct.pack_into('<I', rank, (row_base + b) * 4, acc)
+            acc += row[b]
+            row[b] = acc
+        rank.extend(pack_row(*row))
     return bytes(rank)
 
 
@@ -115,15 +126,24 @@ def decode_tag_table(raw: bytes):
         raise ValueError('Invalid RSDB/Tag PathList length.')
     n_entries = len(path_list) // 3
     n_tags = len(tag_list)
+    entry_sets: list[set[str]] = [set() for _ in range(n_entries)]
+    if n_tags > 0:
+        for byte_idx, byte_val in enumerate(bit_table):
+            if not byte_val:
+                continue
+            base_bpos = byte_idx << 3
+            while byte_val:
+                lsb = byte_val & -byte_val
+                bpos = base_bpos + lsb.bit_length() - 1
+                byte_val ^= lsb
+                entry_idx, t_idx = divmod(bpos, n_tags)
+                if entry_idx < n_entries:
+                    entry_sets[entry_idx].add(tag_list[t_idx])
     entries: dict[tuple[str, str, str], set[str]] = {}
     keep_triples: set[tuple[str, str, str]] = set()
     for i in range(n_entries):
         triple = (path_list[3 * i], path_list[3 * i + 1], path_list[3 * i + 2])
-        tags = {
-            tag_list[t]
-            for t in range(n_tags)
-            if (bit_table[(i * n_tags + t) >> 3] >> ((i * n_tags + t) & 7)) & 1
-        }
+        tags = entry_sets[i]
         entries[triple] = tags
         if not tags:
             keep_triples.add(triple)
@@ -214,12 +234,12 @@ def apply(extra_raw: dict, raw_maps: dict, new_files: dict, read_raw_zs) -> dict
     pouch_info_raw = extra_raw.get(RSDB_FILES['PouchActorInfo']) or read_raw_zs(RSDB_FILES['PouchActorInfo'])
     actor_info_ids = {
         row['__RowId']
-        for row in byml_codec.load(actor_info_raw)['root']
+        for row in Byml(actor_info_raw).root
         if isinstance(row, dict) and '__RowId' in row
     }
     pouch_actor_ids = {
         row['__RowId']
-        for row in byml_codec.load(pouch_info_raw)['root']
+        for row in Byml(pouch_info_raw).root
         if isinstance(row, dict) and '__RowId' in row
     }
 

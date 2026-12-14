@@ -17,7 +17,7 @@ EXPECTED = {
     'prudent_default': 'a280da56243598d2469066cba429ca2a95b01e61a30e25257be7ba28d3191787',
     'no_chests': 'bbd0ec1f72cc2708fb351baef03e79c6be9b6e1d09805bf8a553584bfbbe9cff',
     'skips': '0275deda9945d927524541c6168306b8cdba519f9b600ae149966f679fc6bbea',
-    'full_ap_defaults': 'b7135bb2df20aa75551e60f3c47f69b083f7430ffbf0ceffce24bfb4d24987e3',
+    'full_ap_defaults': '4c526fa2106ab30fb10b04203b5e3d11924c698847f22528e4bcf25b0d02f460',
     'full_everything': '6b131581093d6c668439508154d7a95b49e20ed9693c50c12108cb7d59b307ed',
     'full_prudent': 'd5ccf76adb3358f449b8a0d9f5de6614da14c9d48961ef018a30b5105e6bcaaf',
 }

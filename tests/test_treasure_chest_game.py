@@ -47,14 +47,16 @@ class Units(unittest.TestCase):
         self.assertEqual((entry['kind'], entry['ap'], entry['vanilla']),
                          ('exact', [LOCATION], 'Piece of Heart'))
         self.assertNotIn(LOCATION, unmatched)
-        # When NPC gifts and minigames are vanilla (default), the Treasure Chest Game keeps its Piece of Heart.
+        # When NPC gifts and minigames are turned off, the Treasure Chest Game keeps its Piece of Heart.
+        vanilla_gifts = dict(rando_options.defaults(), shuffle_npc_gifts=False)
         self.assertNotIn(GID, full_randomizer.prepare(
-            data, rando_options.defaults(), {GID: [prize_variant()]}, [], 'prize').shuffled)
+            data, vanilla_gifts, {GID: [prize_variant()]}, [], 'prize').shuffled)
         # Legacy seeds that already placed an item at GID remain replay-compatible.
         self.assertIn(GID, full_randomizer.prepare(
-            data, rando_options.defaults(), {GID: [prize_variant()]}, [], 'prize', forced={GID}).shuffled)
+            data, vanilla_gifts, {GID: [prize_variant()]}, [], 'prize', forced={GID}).shuffled)
 
-        enabled_opts = dict(rando_options.defaults(), shuffle_npc_gifts=True)
+        # Since 0.12.47, NPC gifts and minigames are shuffled by default.
+        enabled_opts = rando_options.defaults()
         context = full_randomizer.prepare(data, enabled_opts,
                                           {GID: [prize_variant()]}, [], 'prize')
         self.assertIn(GID, context.shuffled)
